@@ -13,7 +13,7 @@ from isotools.core import Batch
 from isotools.config import NITROGEN, WATER_H, CARBON_13C
 from isotools.models import ReferenceMaterial
 from isotools.standards import DEFAULT_STANDARDS, get_standard, register_standard
-from isotools.strategies import SinglePointOffset, TwoPointLinear
+from isotools.strategies import MultiPointLinear, SinglePointOffset, TwoPointLinear
 
 # Allow pytest fixtures to intentionally shadow outer-scope names.
 # pylint: disable=redefined-outer-name
@@ -173,29 +173,58 @@ def test_batch_plot_calibration(mock_read, mock_isodat_file):
 
 @patch("isotools.utils.readers.pd.read_excel")
 def test_batch_precision_override(mock_read):
-    """Test that use_method_precision correctly overrides sample SEM."""
+    """
+    Verify small-N precision floor on identical replicates and use_method_precision=True override.
+    """
     data = {
-        "Identifier 1": ["Mar_H", "Mar_H", "Antartida_H", "Antartida_H", "S1", "S1"],
-        "Peak Nr": [3, 3, 3, 3, 3, 3],
-        "d 3H2/2H2": [-10.0, -10.0, -90.0, -90.0, -50.0, -50.0],
-        "Row": [1, 2, 3, 4, 5, 6],
+        "Identifier 1": [
+            "Mar_H", "Mar_H", "Antartida_H", "Antartida_H",
+            "S_Identical", "S_Identical", "S_Noisy", "S_Noisy",
+        ],
+        "Peak Nr": [3, 3, 3, 3, 3, 3, 3, 3],
+        "d 3H2/2H2": [-10.0, -10.0, -90.0, -90.0, -50.0, -50.0, -55.0, -45.0],
+        "Row": [1, 2, 3, 4, 5, 6, 7, 8],
     }
     mock_read.return_value = pd.DataFrame(data)
 
     batch = Batch("dummy.xls", config=WATER_H)
     batch.set_anchors(["Mar_H", "Antartida_H"])
 
+    # Identical replicates keep empirical sem == 0.0, but u_measurement is floored to method_precision / sqrt(2)
     batch.process(TwoPointLinear(), use_method_precision=False)
-    unc_empirical = batch.summary.loc["S1", "combined_uncertainty"]
-    sem_empirical = batch.summary.loc["S1", "sem"]
-    assert sem_empirical == 0.0
+    assert batch.summary.loc["S_Identical", "sem"] == 0.0
+    assert batch.summary.loc["S_Identical", "u_measurement"] == pytest.approx(1.4 / np.sqrt(2))
+    unc_noisy_empirical = batch.summary.loc["S_Noisy", "combined_uncertainty"]
+    assert batch.summary.loc["S_Noisy", "u_measurement"] == pytest.approx(5.0)
 
+    # use_method_precision=True overrides both sem and u_measurement down to method_precision / sqrt(2)
     batch.process(TwoPointLinear(), use_method_precision=True)
-    unc_overridden = batch.summary.loc["S1", "combined_uncertainty"]
-    sem_overridden = batch.summary.loc["S1", "sem"]
+    assert batch.summary.loc["S_Noisy", "sem"] == pytest.approx(1.4 / np.sqrt(2))
+    assert batch.summary.loc["S_Noisy", "u_measurement"] == pytest.approx(1.4 / np.sqrt(2))
+    assert batch.summary.loc["S_Noisy", "combined_uncertainty"] < unc_noisy_empirical
 
-    assert sem_overridden == pytest.approx(1.4 / np.sqrt(2))
-    assert unc_overridden > unc_empirical
+
+def test_linear_strategy_zero_slope_and_equal_true_guards():
+    """Verify TwoPointLinear and MultiPointLinear reject zero-slope or degenerate anchors."""
+    refs_equal_true = {
+        "A1": ReferenceMaterial("A1", 0.0, 0.1),
+        "A2": ReferenceMaterial("A2", 0.0, 0.1),
+    }
+    stats_ok = pd.DataFrame({"mean": [1.0, 5.0], "sem": [0.1, 0.1]}, index=["A1", "A2"])
+    with pytest.raises(ValueError, match="distinct certified d_true"):
+        TwoPointLinear().fit(stats_ok, refs_equal_true)
+    with pytest.raises(ValueError, match="distinct certified d_true"):
+        MultiPointLinear().fit(stats_ok, refs_equal_true)
+
+    refs_distinct = {
+        "A1": ReferenceMaterial("A1", 0.0, 0.1),
+        "A2": ReferenceMaterial("A2", 10.0, 0.1),
+    }
+    stats_flat = pd.DataFrame({"mean": [2.0, 2.0], "sem": [0.1, 0.1]}, index=["A1", "A2"])
+    with pytest.raises(ValueError, match="slope is zero"):
+        TwoPointLinear().fit(stats_flat, refs_distinct)
+    with pytest.raises(ValueError, match="slope is zero"):
+        MultiPointLinear().fit(stats_flat, refs_distinct)
 
 
 @patch("isotools.utils.readers.pd.read_excel")

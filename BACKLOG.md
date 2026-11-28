@@ -29,4 +29,4 @@
 - [x] **Task 11: Interactive HTML Reports (Single & Dual Isotope)**
     - Generate standalone interactive ISO 17025 HTML reports with Plotly graphs, processing lineage audits, uncertainty budget breakdowns, and dual-isotope analysis ($d\text{-excess}$ and $\text{C/N}_{\text{atomic}}$).
 - [x] **Task 12: Detailed Uncertainty Budget Breakdown**
-    - Provide a full-pipeline Kragten variance percentage breakdown (`batch.uncertainty_budget`: measurement vs anchors vs OLS fit residual vs blank vs linearity vs drift) in Excel and HTML reports.
+    - Provide a full-pipeline FIRMS-aligned Kragten variance percentage breakdown (`batch.uncertainty_budget`: measurement vs anchors vs blank vs linearity vs drift) in Excel and HTML reports.

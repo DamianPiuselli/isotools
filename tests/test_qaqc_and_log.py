@@ -14,6 +14,7 @@ import pytest
 
 from isotools.config import NITROGEN
 from isotools.core import Batch
+from isotools.models import ReferenceMaterial
 from isotools.qaqc_log import QualityControlLog
 from isotools.strategies.normalization import SinglePointOffset, TwoPointLinear
 
@@ -199,3 +200,41 @@ def test_quality_control_log_and_shewhart_charts(mock_read):
         assert "Shewhart Control Chart" in html_content
         assert "USGS35" in html_content
         assert "run_4.xls" in html_content
+
+
+@patch("isotools.utils.readers.pd.read_excel")
+def test_en_score_zero_uncertainty_and_anchor_control_overlap_warning(mock_read):
+    """
+    Verify En_Score returns inf (Within_Unc=False) when u_bias == 0 and Bias != 0,
+    returns 0.0 when both u_bias == 0 and Bias == 0, and warns on Anchor/Control overlap.
+    """
+    data = {
+        "Row": [1, 2, 3, 4, 5, 6, 7, 8],
+        "Identifier 1": ["A", "A", "B", "B", "C_Biased", "C_Biased", "C_Exact", "C_Exact"],
+        "Peak Nr": [2] * 8,
+        "Ampl 28": [2000.0] * 8,
+        "d 15N/14N": [0.0, 0.0, 10.0, 10.0, 25.0, 25.0, 5.0, 5.0],
+    }
+    mock_read.return_value = pd.DataFrame(data)
+    cfg_zero_prec = NITROGEN.__class__(**{**NITROGEN.__dict__, "method_precision": 0.0})
+
+    batch = Batch("dummy.xls", config=cfg_zero_prec)
+    anc_a = ReferenceMaterial("A", 0.0, 0.0)
+    anc_b = ReferenceMaterial("B", 10.0, 0.0)
+    ctrl_biased = ReferenceMaterial("C_Biased", 5.0, 0.0)
+    ctrl_exact = ReferenceMaterial("C_Exact", 5.0, 0.0)
+
+    batch.set_anchors([anc_a, anc_b])
+    with pytest.warns(UserWarning, match="both Anchor and Control"):
+        batch.set_controls([anc_a, ctrl_biased, ctrl_exact])
+
+    batch.process(TwoPointLinear())
+    qaqc = batch.get_qaqc(round_decimals=None)
+
+    assert qaqc.loc["C_Biased", "Bias"] == pytest.approx(20.0)
+    assert np.isinf(qaqc.loc["C_Biased", "En_Score"])
+    assert bool(qaqc.loc["C_Biased", "Within_Unc"]) is False
+
+    assert qaqc.loc["C_Exact", "Bias"] == pytest.approx(0.0)
+    assert qaqc.loc["C_Exact", "En_Score"] == pytest.approx(0.0)
+    assert bool(qaqc.loc["C_Exact", "Within_Unc"]) is True

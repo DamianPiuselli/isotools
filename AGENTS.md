@@ -29,17 +29,17 @@ When working in a team or as an individual agent, tasks are typically split into
 *   **Key Rules:**
     *   Any new calibration strategy must subclass `CalibrationStrategy` from `isotools/strategies/abstract.py`.
     *   Calibration fits are fitted using the `working_value` column of registered anchors.
-    *   For multi-anchor calibrations ($K \ge 3$), ensure `MultiPointLinear` uses orthogonal excess lack-of-fit variance ($s_{\text{excess}}^2$) with inverse-regression leverage to avoid double-counting anchor measurement and certificate uncertainties.
+    *   For multi-anchor calibrations ($K \ge 3$), `MultiPointLinear` propagates explicit anchor measured and certified uncertainties via Kragten (aligned with FIRMS/GUM) and evaluates a $\chi^2$ lack-of-fit diagnostic (`lack_of_fit_pvalue`) surfaced as a `batch.alerts` warning rather than inflating `combined_uncertainty`.
 
 ### C. Metrologist & Uncertainty Auditor
 *   **Focus:** Scientific error propagation, uncertainty budgets, and quality control (QA/QC).
 *   **Core Files:**
     *   `isotools/utils/kragten.py`: Contains `propagate_kragten` and `propagate_kragten_budget` numerical differentiation methods.
     *   `isotools/models.py`: Contains the `ReferenceMaterial` data model (including `mass_fraction` and `u_mass_fraction`).
-    *   `isotools/standards.py`: Standard database of certified IAEA, USGS, NIST, and laboratory reference materials, aliases, `get_standard()`, and `register_standard()`.
+    *   `isotools/standards.py`: Standard database of certified IAEA, USGS, NIST, and laboratory reference materials (strict $1\sigma$ $k=1$ standard uncertainties), aliases, `get_standard()`, and `register_standard()`.
     *   `isotools/qaqc_log.py`: Contains `QualityControlLog` for longitudinal laboratory QA/QC logging and Shewhart control chart generation.
 *   **Key Rules:**
-    *   Ensure all calibration strategies implement `.propagate()` using `propagate_kragten_budget` so `batch.uncertainty_budget` captures measurement, anchor, OLS fit residual ($s_{y/x}$), blank, linearity, and drift variance contributions.
+    *   Ensure all calibration strategies implement `.propagate()` using Kragten propagation so `batch.uncertainty_budget` captures `pct_measurement`, `pct_anchors`, `pct_blank`, `pct_linearity`, and `pct_drift` variance contributions (with pre-calibration parameters perturbed jointly across anchors and samples).
     *   Maintain strict checks for outlier flagging (missing sample peak, double drop response factor, unweighed peak-area anomaly, small-$N$ median-based replicate flyer pinpointing, scale extrapolation alerts, range, amplitude, and $n=1$ fallback).
 
 ### D. Reporting & Visualization Specialist

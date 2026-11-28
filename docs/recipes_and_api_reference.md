@@ -237,7 +237,7 @@ All strategies inherit from `CalibrationStrategy` and implement `.fit()` and `.p
 | :--- | :--- | :--- |
 | `SinglePointOffset` | Single anchor available ($K = 1$). Assumes unit slope $m = 1$. | Propagates anchor replicate SEM and certificate uncertainty $u_{\text{true}}$ via Kragten perturbation. |
 | `TwoPointLinear` | Standard IUPAC/IAEA 2-anchor bracketing ($K = 2$). | Propagates measured SEM and certificate uncertainties of both anchors via Kragten perturbation. |
-| `MultiPointLinear` | 3 or more anchors ($K \ge 3$). Ordinary Least Squares regression. | Evaluates orthogonal excess lack-of-fit variance ($s_{\text{excess}}^2$) with inverse-regression leverage to avoid double-counting anchor uncertainties. |
+| `MultiPointLinear` | 3 or more anchors ($K \ge 3$). Ordinary Least Squares regression. | Propagates sample repeatability and anchor measured/certified uncertainties via FIRMS-aligned Kragten perturbation, and runs a $\chi^2$ lack-of-fit diagnostic (`batch.alerts`). |
 
 ---
 

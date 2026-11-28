@@ -79,6 +79,34 @@ def test_synthetic_blank_correction_and_double_drop_alerts(mock_read):
     assert row5["working_value"] == pytest.approx(-264.0 / 18.0)
 
 
+@patch("isotools.utils.readers.pd.read_excel")
+def test_blank_subtraction_non_positive_net_area_guard(mock_read):
+    """Verify a_raw <= a_blk warns, sets d_blank_corrected to NaN (no inf), and logs an alert."""
+    raw_df = pd.DataFrame(
+        {
+            "Row": [1, 2, 3, 4],
+            "Identifier 1": ["bco cap", "bco cap", "WeakPeak", "8541"],
+            "Peak Nr": [3, 3, 3, 3],
+            "d 13C/12C": [-28.0, -28.0, -22.0, -16.0],
+            "Ampl 44": [200, 200, 150, 2000],
+            "Area 44": [2.0, 2.0, 1.5, 20.0],
+        }
+    )
+    mock_read.return_value = raw_df
+
+    batch = Batch("dummy_carbon.xls", CARBON_13C)
+    with pytest.warns(UserWarning, match="area_net <= 0"):
+        batch.apply_blank_correction(blank_identifier="bco cap")
+
+    weak_row = batch.replicates[batch.replicates["row"] == 3].iloc[0]
+    assert pd.isna(weak_row["d_blank_corrected"])
+    assert pd.isna(weak_row["working_value"])
+    assert any(
+        "Blank Subtraction Invalid" in r
+        for r in batch.alerts[batch.alerts["row"] == 3]["reason"].tolist()
+    )
+
+
 @pytest.mark.skipif(
     not os.path.exists(FILE_SEQ2), reason="Local particulate data files not present"
 )

@@ -6,6 +6,8 @@ One of the most tedious parts of IRMS data processing is matching raw sample ide
 
 `isotools` comes pre-loaded with international IAEA, USGS, and NIST reference materials as well as regional working standards in `isotools.standards`:
 
+All built-in `u_true` values follow the strict $1\sigma$ ($k=1$) standard uncertainty convention; primary scale-defining anchors (`VSMOW_H/O`, `SLAP_H/O`, `NBS19_C`, and `USGS32` at $+180\,\text{‰}$) carry $u_{\text{true}} = 0.0\,\text{‰}$ by scale definition.
+
 ### 1. Nitrogen ($\delta^{15}\text{N}$ vs. AIR-N2, `target_column="d15n"`)
 -   **Nitrates & Ammonium Salts (with $\text{\%N}$ `mass_fraction`):**
     -   `USGS32` ($+180.0\,\text{‰}$, $13.85\,\text{\%N}$)
@@ -19,15 +21,15 @@ One of the most tedious parts of IRMS data processing is matching raw sample ide
     -   `USGS40_N` (L-glutamic acid, $-4.52\,\text{‰}$, $9.52\,\text{\%N}$)
     -   `USGS41A_N` (`USGS41a_N`, L-glutamic acid enriched, $+47.55\,\text{‰}$, $9.52\,\text{\%N}$)
     -   `USGS61_N` ($-2.87\,\text{‰}$), `USGS62_N` ($+20.17\,\text{‰}$), `USGS63_N` ($+37.83\,\text{‰}$) (Caffeines, $28.85\,\text{\%N}$)
-    -   `ACETANILIDE_N` (`Acetanilide_N`, $+1.18\,\text{‰}$, $10.36\,\text{\%N}$)
+    -   `ACETANILIDE_N` (`Acetanilide_N`, $+1.18\,\text{‰}$, $10.36\,\text{\%N}$, lot-specific working standard)
 
 ### 2. Water Hydrogen ($\delta^{2}\text{H}$ vs. VSMOW-SLAP, `target_column="d2h"`)
--   **Primary & International Reference Waters:** `VSMOW2_H` ($0.0\,\text{‰}$), `SLAP2_H` ($-427.5\,\text{‰}$), `GISP_H` ($-189.5\,\text{‰}$), `USGS45_H` ($-10.3\,\text{‰}$), `USGS46_H` ($-235.8\,\text{‰}$), `USGS47_H` ($-150.2\,\text{‰}$), `USGS48_H` ($-2.0\,\text{‰}$)
--   **Laboratory Working Standards:** `MAR_H` (`Mar_H`, $-0.49\,\text{‰}$), `BUENOS_AIRES_H` (`Buenos Aires_H`, $-36.92\,\text{‰}$), `MENDOZA_H` (`Mendoza_H`, $-72.07\,\text{‰}$), `ANTARTIDA_H` (`Antartida_H`, $-94.89\,\text{‰}$)
+-   **Primary Scale-Defining & International Reference Waters:** `VSMOW_H` ($0.0\,\text{‰}$), `SLAP_H` ($-428.0\,\text{‰}$), `VSMOW2_H` ($0.0\,\text{‰}$), `SLAP2_H` ($-427.5\,\text{‰}$), `GISP_H` ($-189.5\,\text{‰}$), `USGS45_H` ($-10.3\,\text{‰}$), `USGS46_H` ($-235.8\,\text{‰}$), `USGS47_H` ($-150.2\,\text{‰}$), `USGS48_H` ($-2.0\,\text{‰}$)
+-   **Laboratory Working Standards (LIH; override via `register_standard()` for external labs):** `MAR_H` (`Mar_H`, $-0.49\,\text{‰}$), `BUENOS_AIRES_H` (`Buenos Aires_H`, $-36.92\,\text{‰}$), `MENDOZA_H` (`Mendoza_H`, $-72.07\,\text{‰}$), `ANTARTIDA_H` (`Antartida_H`, $-94.89\,\text{‰}$)
 
 ### 3. Water Oxygen ($\delta^{18}\text{O}$ vs. VSMOW-SLAP, `target_column="d18o"`)
--   **Primary & International Reference Waters:** `VSMOW2_O` ($0.0\,\text{‰}$), `SLAP2_O` ($-55.5\,\text{‰}$), `GISP_O` ($-24.76\,\text{‰}$), `USGS45_O` ($-2.238\,\text{‰}$), `USGS46_O` ($-29.80\,\text{‰}$), `USGS47_O` ($-19.80\,\text{‰}$), `USGS48_O` ($-2.224\,\text{‰}$)
--   **Laboratory Working Standards:** `MAR_O` (`Mar_O`, $-0.027\,\text{‰}$), `BUENOS_AIRES_O` (`Buenos Aires_O`, $-5.442\,\text{‰}$), `MENDOZA_O` (`Mendoza_O`, $-11.362\,\text{‰}$), `ANTARTIDA_O` (`Antartida_O`, $-12.78\,\text{‰}$)
+-   **Primary Scale-Defining & International Reference Waters:** `VSMOW_O` ($0.0\,\text{‰}$), `SLAP_O` ($-55.5\,\text{‰}$), `VSMOW2_O` ($0.0\,\text{‰}$), `SLAP2_O` ($-55.5\,\text{‰}$), `GISP_O` ($-24.76\,\text{‰}$), `USGS45_O` ($-2.238\,\text{‰}$), `USGS46_O` ($-29.80\,\text{‰}$), `USGS47_O` ($-19.80\,\text{‰}$), `USGS48_O` ($-2.224\,\text{‰}$)
+-   **Laboratory Working Standards (LIH; override via `register_standard()` for external labs):** `MAR_O` (`Mar_O`, $-0.027\,\text{‰}$), `BUENOS_AIRES_O` (`Buenos Aires_O`, $-5.442\,\text{‰}$), `MENDOZA_O` (`Mendoza_O`, $-11.362\,\text{‰}$), `ANTARTIDA_O` (`Antartida_O`, $-12.78\,\text{‰}$)
 
 ### 4. Carbon ($\delta^{13}\text{C}$ vs. VPDB, `target_column="d13c"`)
 -   **Carbonates, Graphites & Sugars (with $\text{\%C}$ `mass_fraction`):**
@@ -36,14 +38,15 @@ One of the most tedious parts of IRMS data processing is matching raw sample ide
     -   `IAEA603_C` (`IAEA-603`, $+2.46\,\text{‰}$, $12.00\,\text{\%C}$)
     -   `IAEA_CH6` (`IAEA-CH-6`, Sucrose, $-10.449\,\text{‰}$, $42.10\,\text{\%C}$)
     -   `NIST8541` (USGS24 Graphite, $-16.05\,\text{‰}$, $100.0\,\text{\%C}$)
-    -   `SRM1649A` (`1649a`, Urban Dust, $-25.60\,\text{‰}$, $17.68\,\text{\%C}$)
+    -   `SRM1649A` (`1649a`, Urban Dust, $-25.60\,\text{‰}$ consensus, $17.68 \pm 0.19\,\text{\%C}$ certified)
 -   **Organic & Amino Acid Standards (with $\text{\%C}$ `mass_fraction`):**
     -   `IAEA600_C` (`IAEA-600_C`, Caffeine, $-27.771\,\text{‰}$, $49.48\,\text{\%C}$)
+    -   `IAEA601_C` (`IAEA-601_C`, Benzoic acid, $-28.81\,\text{‰}$ IAEA information value, $68.85\,\text{\%C}$)
     -   `USGS40_C` (L-glutamic acid, $-26.39\,\text{‰}$, $40.82\,\text{\%C}$)
     -   `USGS41A_C` (`USGS41a_C`, L-glutamic acid enriched, $+36.55\,\text{‰}$, $40.82\,\text{\%C}$)
     -   `USGS61_C` ($-35.05\,\text{‰}$), `USGS62_C` ($-14.79\,\text{‰}$), `USGS63_C` ($-1.17\,\text{‰}$) (Caffeines, $49.48\,\text{\%C}$)
-    -   `BENZOIC_ACID_C` (`Benzoic Acid` / `ac benzoico`, $-28.80\,\text{‰}$, $68.85\,\text{\%C}$)
-    -   `ACETANILIDE_C` (`Acetanilide_C`, $-29.53\,\text{‰}$, $71.09\,\text{\%C}$)
+    -   `BENZOIC_ACID_C` (`Benzoic Acid` / `ac benzoico`, $-28.80\,\text{‰}$, $68.85\,\text{\%C}$, lot-specific working standard)
+    -   `ACETANILIDE_C` (`Acetanilide_C`, $-29.53\,\text{‰}$, $71.09\,\text{\%C}$, lot-specific working standard)
 
 ## The `ReferenceMaterial` Model
 

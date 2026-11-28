@@ -35,27 +35,15 @@ $$
 ### 3. Multi-Point Linear OLS (`MultiPointLinear`)
 For analytical sequences with $K \ge 3$ anchor standards, Ordinary Least Squares (OLS) regression is used to fit measured working values against certified anchor delta values across all registered anchors.
 
-In addition to propagating the measurement and certified uncertainties of the anchors via Kragten perturbation, `MultiPointLinear` evaluates the **OLS calibration fit residual standard error** ($s_{y/x}$) with $K - 2$ degrees of freedom:
+Following the FIRMS Good Practice Guide and GUM (JCGM 100:2008), `MultiPointLinear` propagates the explicit anchor measurement SEMs $u(\bar{\delta}_{\text{meas},i})$ and certified uncertainties $u(\delta_{\text{true},i})$ through the OLS regression inside the Kragten perturbations — which naturally accounts for slope/intercept uncertainty and inverse-regression leverage without artificially inflating sample uncertainty.
+
+When $K \ge 3$, `MultiPointLinear` also computes the **OLS calibration fit residual standard error** ($s_{y/x}$) and a **$\chi^2$ goodness-of-fit diagnostic** against the expected per-anchor variance $\sigma_i^2 = u^2(\bar{\delta}_{\text{meas},i}) + m^2 \times u^2(\delta_{\text{true},i})$:
 
 $$
-s_{y/x} = \sqrt{\frac{\sum_{i=1}^{K} \left(\bar{\delta}_{\text{meas},i} - (m \times \delta_{\text{true},i} + b)\right)^2}{K - 2}}
+s_{y/x} = \sqrt{\frac{\sum_{i=1}^{K} \left(\bar{\delta}_{\text{meas},i} - (m \times \delta_{\text{true},i} + b)\right)^2}{K - 2}}, \quad \chi^2 = \sum_{i=1}^{K} \frac{\left(\bar{\delta}_{\text{meas},i} - (m \times \delta_{\text{true},i} + b)\right)^2}{u^2(\bar{\delta}_{\text{meas},i}) + m^2 \times u^2(\delta_{\text{true},i})}
 $$
 
-To prevent double-counting the known anchor measurement and certificate uncertainties already propagated through the Kragten perturbations, `MultiPointLinear` extracts the **orthogonal excess lack-of-fit variance** ($s_{\text{excess}}^2$, Birge / DerSimonian-Laird estimator):
-
-$$
-s_{\text{excess}}^2 = \max\left(0,\; s_{y/x}^2 - \frac{1}{K}\sum_{i=1}^{K}\left(u^2(\bar{\delta}_{\text{meas},i}) + m^2 \times u^2(\delta_{\text{true},i})\right)\right)
-$$
-
-This excess lack-of-fit variance is then scaled by the inverse-regression calibration leverage at the sample's normalized value $\hat{\delta}_{\text{sample}}$:
-
-$$
-u_{\text{fit}}^2(\hat{\delta}_{\text{sample}}) = \frac{s_{\text{excess}}^2}{m^2} \times \left(\frac{1}{K} + \frac{\left(\hat{\delta}_{\text{sample}} - \bar{\delta}_{\text{true}}\right)^2}{\sum_{i=1}^{K}\left(\delta_{\text{true},i} - \bar{\delta}_{\text{true}}\right)^2}\right)
-$$
-
-When the anchors are mutually consistent within their certified and measurement uncertainties, $s_{\text{excess}}^2 = 0$ and no artificial variance is added.
-
-When genuine matrix mismatch or detector non-linearity exists beyond the anchor uncertainties, the fit variance $u_{\text{fit}}^2$ captures the excess scatter and scales with distance from the calibration centroid.
+If the $\chi^2$ test indicates significant lack-of-fit ($p < 0.05$ at $K - 2$ degrees of freedom), `Batch.detect_outliers()` emits a **`Calibration Lack-of-Fit`** alert in `batch.alerts` so the analyst can investigate matrix mismatch, detector nonlinearity, or unremoved pre-calibration effects rather than masking them inside inflated error bars.
 
 ## Full-Pipeline Uncertainty Propagation (The Kragten Method)
 
@@ -63,17 +51,16 @@ Analytical partial-derivative formulas for error propagation become cumbersome a
 
 ### How It Works
 1.  **Identify Inputs:** For each sample, the model collects all uncertain input quantities ($x_i$):
-    *   Sample replicate measurement uncertainty $u(\bar{\delta}_{\text{sample}})$ (empirical SEM or instrumental method precision).
+    *   Sample replicate measurement uncertainty $u(\bar{\delta}_{\text{sample}})$ (empirical SEM floored by $\sigma_{\text{method}} / \sqrt{n}$, or instrumental method precision).
     *   Anchor measured uncertainties $u(\bar{\delta})$ and certified uncertainties $u(\delta_{\text{true}})$.
-    *   OLS calibration fit residual scatter $s_{y/x}$ (for `MultiPointLinear` when $K \ge 3$).
-    *   **Pre-calibration correction uncertainties** (`u_blank`, `u_linearity`, `u_drift`) when those corrections are active.
+    *   **Pre-calibration correction parameters** ($\bar{A}_{\text{blk}}, \bar{\delta}_{\text{blk}}, m_{\text{lin}}, m_{\text{drift}}$) when those corrections are active.
 2.  **Numerical Perturbation:** Each calibration input is perturbed one at a time by its standard uncertainty $u(x_i)$, and the calibration model is re-evaluated to compute individual sensitivity shifts:
 
 $$
 \Delta y_i = f(x_1, \dots, x_i + u(x_i), \dots) - f(x_1, \dots, x_k)
 $$
 
-Pre-calibration working-scale uncertainties (`u_blank`, `u_linearity`, `u_drift`) are scaled to the normalized scale by $1 / |m|$.
+Shared pre-calibration parameters ($\bar{A}_{\text{blk}}, \bar{\delta}_{\text{blk}}, m_{\text{lin}}, m_{\text{drift}}$) are perturbed **jointly across both anchor replicates and sample replicates** through the end-to-end calibration equation. This preserves exact invariance to arbitrary reference area choices ($A_{\text{ref}}$) and properly cancels shared systematic errors when samples and anchors share similar peak sizes or sequence positions.
 3.  **Quadrature Combination:** The resulting variance contributions are combined in quadrature to obtain the combined standard uncertainty $u_c$:
 
 $$
@@ -81,19 +68,10 @@ u_c(y) = \sqrt{\sum_{i=1}^{k} (\Delta y_i)^2}
 $$
 
 ### Pre-Calibration Uncertainty Components
-When pre-calibration stages are active on a `Batch`, `Batch._compute_precalibration_uncertainties()` quantifies their standard uncertainties before scale normalization:
--   **Blank Correction (`u_blank`):** Propagates the standard error of the mean blank peak area $u(\bar{A})$ and mean blank delta $u(\bar{\delta})$ through the mass-balance equation via Kragten perturbation.
--   **Linearity Correction (`u_linearity`):** Propagates the OLS slope standard error $s_m$ scaled by the sample's area leverage relative to the reference area:
-
-$$
-u_{\text{lin}} = |\bar{A}_{\text{sample}} - A_{\text{ref}}| \times s_{m_{\text{lin}}}
-$$
-
--   **Drift Correction (`u_drift`):** Propagates the drift regression slope standard error $s_m$ scaled by the sample's sequence position distance from the mean anchor position:
-
-$$
-u_{\text{drift}} = |\overline{\text{row}}_{\text{sample}} - \overline{\text{row}}_{\text{anchors}}| \times s_{m_{\text{drift}}}
-$$
+When pre-calibration stages are active on a `Batch`, `Batch._compute_precalibration_uncertainties()` quantifies their combined-scale variances (`var_blank`, `var_linearity`, `var_drift`) via joint central-difference Kragten perturbations through both anchors and samples:
+-   **Blank Correction (`var_blank`):** Jointly perturbs the mean blank peak area $\bar{A}_{\text{blk}}$ (by `sem_area`) and mean blank delta $\bar{\delta}_{\text{blk}}$ (by `sem_delta`) through the mass-balance equation for both anchors and samples before scale normalization.
+-   **Linearity Correction (`var_linearity`):** Jointly perturbs the linearity slope $m_{\text{lin}}$ (by its OLS standard error $s_{m_{\text{lin}}}$) across both anchors and samples, ensuring exact invariance to $A_{\text{ref}}$.
+-   **Drift Correction (`var_drift`):** Jointly perturbs the drift slope $m_{\text{drift}}$ (by its OLS standard error $s_{m_{\text{drift}}}$) across both anchors and samples, capturing both offset and slope coupling when anchors span different sequence positions.
 
 ### Uncertainty Budget Decomposition (`batch.uncertainty_budget`)
 `propagate_kragten_budget()` records the squared percentage variance contribution of each error category:
@@ -103,16 +81,15 @@ $$
 $$
 
 After calling `batch.process()`, inspect `batch.uncertainty_budget` (also exported to the `Uncertainty_Budget` Excel sheet and HTML report) to view the percentage breakdown across:
--   `pct_measurement`: Sample replicate scatter (`SEM` or $\sigma_{\text{method}} / \sqrt{n}$)
+-   `pct_measurement`: Sample replicate scatter (`SEM` floored by $\sigma_{\text{method}} / \sqrt{n}$, or $\sigma_{\text{method}} / \sqrt{n}$)
 -   `pct_anchors`: Reference material certified and measured uncertainties
--   `pct_fit_residual`: Multi-point OLS calibration curve residual scatter ($s_{y/x}$)
 -   `pct_blank`: Blank mass-balance correction uncertainty
 -   `pct_linearity`: Peak-size linearity slope uncertainty
 -   `pct_drift`: Temporal drift slope uncertainty
 
 ### Sample Measurement Uncertainty Basis
 By default (`batch.process(strategy, use_method_precision=False)`):
--   Sample and anchor measurement uncertainties are taken as the empirical **Standard Error of the Mean (SEM)** of their replicates ($s / \sqrt{n}$).
+-   Sample and anchor measurement uncertainties use the empirical **Standard Error of the Mean (SEM)** of their replicates ($s / \sqrt{n}$), floored by the configured instrumental method precision ($\max(\text{SEM}, \sigma_{\text{method}} / \sqrt{n})$) so identical small-$N$ replicates ($n = 2$ with $\text{SEM} = 0$) do not receive an unrealistically zero measurement uncertainty.
 -   If a sample has only a single replicate ($n = 1$), `isotools` automatically falls back to the configured instrumental repeatability (`config.method_precision`) and logs a diagnostic notice in `batch.alerts`.
 -   If `use_method_precision=True` is passed to `batch.process()`, all sample and anchor measurement uncertainties use $\sigma_{\text{method}} / \sqrt{n}$.
 

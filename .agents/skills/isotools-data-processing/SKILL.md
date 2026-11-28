@@ -138,7 +138,7 @@ The CF-IRMS canonical order of operations (**Memory $\rightarrow$ Blank $\righta
 Choose the appropriate calibration model:
 - `SinglePointOffset()`: 1 anchor ($K = 1$). Assumes unit slope $m = 1$.
 - `TwoPointLinear()`: 2 anchors ($K = 2$). Classic IAEA/IUPAC linear bracketing.
-- `MultiPointLinear()`: 3 or more anchors ($K \ge 3$). Ordinary Least Squares with orthogonal excess lack-of-fit and inverse-regression leverage.
+- `MultiPointLinear()`: 3 or more anchors ($K \ge 3$). Ordinary Least Squares with FIRMS-aligned Kragten propagation and $\chi^2$ lack-of-fit diagnostics in `batch.alerts`.
 
 ```python
 from isotools import MultiPointLinear

@@ -6,11 +6,12 @@ from .models import ReferenceMaterial
 
 # =============================================================================
 # 1. NITROGEN STANDARDS (d15n vs. AIR-N2)
+#    All u_true values represent strict 1-sigma (k=1) standard uncertainties.
 # =============================================================================
 USGS32 = ReferenceMaterial(
     name="USGS32",
     d_true=180.0,
-    u_true=1.0,
+    u_true=0.0,  # Exact assigned scale anchor at +180 ‰ per IUPAC/IAEA (inter-lab 1SD = 1.3 ‰)
     aliases=["USGS-32", "KN032"],
     target_column="d15n",
     mass_fraction=13.85,
@@ -19,7 +20,7 @@ USGS32 = ReferenceMaterial(
 USGS34 = ReferenceMaterial(
     name="USGS34",
     d_true=-1.8,
-    u_true=0.2,
+    u_true=0.1,  # k=1 standard uncertainty (NIST RM 8568 expanded U(k=2) = 0.2 ‰)
     aliases=["USGS-34", "KN034"],
     target_column="d15n",
     mass_fraction=13.85,
@@ -28,7 +29,7 @@ USGS34 = ReferenceMaterial(
 USGS35 = ReferenceMaterial(
     name="USGS35",
     d_true=2.7,
-    u_true=0.2,
+    u_true=0.1,  # k=1 standard uncertainty (NIST RM 8569 expanded U(k=2) = 0.2 ‰)
     aliases=["USGS-35", "KN035"],
     target_column="d15n",
     mass_fraction=16.47,
@@ -55,7 +56,7 @@ IAEA_N2 = ReferenceMaterial(
 IAEA_NO3 = ReferenceMaterial(
     name="IAEA-NO-3",
     d_true=4.7,
-    u_true=0.2,
+    u_true=0.15,  # k=1 standard uncertainty (NIST RM 8549 expanded U(k=2) = 0.3 ‰)
     aliases=["IAEA-NO3", "IAEANO3", "NO-3", "USGS33"],
     target_column="d15n",
     mass_fraction=13.85,
@@ -115,6 +116,7 @@ USGS63_N = ReferenceMaterial(
     mass_fraction=28.85,
 )
 
+# Laboratory / lot-specific working standard (override via register_standard() for other lots)
 ACETANILIDE_N = ReferenceMaterial(
     name="Acetanilide_N",
     d_true=1.18,
@@ -127,11 +129,27 @@ ACETANILIDE_N = ReferenceMaterial(
 # =============================================================================
 # 2. WATER STANDARDS - HYDROGEN (d2h vs. VSMOW-SLAP)
 # =============================================================================
+VSMOW_H = ReferenceMaterial(
+    name="VSMOW_H",
+    d_true=0.0,
+    u_true=0.0,  # Primary VSMOW-SLAP scale-defining standard (exact by definition)
+    aliases=["VSMOW"],
+    target_column="d2h",
+)
+
+SLAP_H = ReferenceMaterial(
+    name="SLAP_H",
+    d_true=-428.0,
+    u_true=0.0,  # Primary VSMOW-SLAP scale-defining standard (exact by definition)
+    aliases=["SLAP"],
+    target_column="d2h",
+)
+
 VSMOW2_H = ReferenceMaterial(
     name="VSMOW2_H",
     d_true=0.0,
     u_true=0.3,
-    aliases=["VSMOW2", "VSMOW-2", "VSMOW"],
+    aliases=["VSMOW2", "VSMOW-2"],
     target_column="d2h",
 )
 
@@ -139,7 +157,7 @@ SLAP2_H = ReferenceMaterial(
     name="SLAP2_H",
     d_true=-427.5,
     u_true=0.3,
-    aliases=["SLAP2", "SLAP-2", "SLAP"],
+    aliases=["SLAP2", "SLAP-2"],
     target_column="d2h",
 )
 
@@ -154,7 +172,7 @@ GISP_H = ReferenceMaterial(
 USGS45_H = ReferenceMaterial(
     name="USGS45_H",
     d_true=-10.3,
-    u_true=0.4,
+    u_true=0.2,  # k=1 standard uncertainty (USGS RSIL expanded U(k=2) = 0.4 ‰)
     aliases=["USGS45", "USGS-45"],
     target_column="d2h",
 )
@@ -162,7 +180,7 @@ USGS45_H = ReferenceMaterial(
 USGS46_H = ReferenceMaterial(
     name="USGS46_H",
     d_true=-235.8,
-    u_true=0.7,
+    u_true=0.35,  # k=1 standard uncertainty (USGS RSIL expanded U(k=2) = 0.7 ‰)
     aliases=["USGS46", "USGS-46"],
     target_column="d2h",
 )
@@ -170,7 +188,7 @@ USGS46_H = ReferenceMaterial(
 USGS47_H = ReferenceMaterial(
     name="USGS47_H",
     d_true=-150.2,
-    u_true=0.5,
+    u_true=0.25,  # k=1 standard uncertainty (USGS RSIL expanded U(k=2) = 0.5 ‰)
     aliases=["USGS47", "USGS-47"],
     target_column="d2h",
 )
@@ -178,11 +196,12 @@ USGS47_H = ReferenceMaterial(
 USGS48_H = ReferenceMaterial(
     name="USGS48_H",
     d_true=-2.0,
-    u_true=0.4,
+    u_true=0.2,  # k=1 standard uncertainty (USGS RSIL expanded U(k=2) = 0.4 ‰)
     aliases=["USGS48", "USGS-48"],
     target_column="d2h",
 )
 
+# Laboratory working standards (LIH; external labs should override via register_standard())
 MAR_H = ReferenceMaterial(
     name="Mar_H",
     d_true=-0.49,
@@ -218,11 +237,27 @@ ANTARTIDA_H = ReferenceMaterial(
 # =============================================================================
 # 3. WATER STANDARDS - OXYGEN (d18o vs. VSMOW-SLAP)
 # =============================================================================
+VSMOW_O = ReferenceMaterial(
+    name="VSMOW_O",
+    d_true=0.0,
+    u_true=0.0,  # Primary VSMOW-SLAP scale-defining standard (exact by definition)
+    aliases=["VSMOW"],
+    target_column="d18o",
+)
+
+SLAP_O = ReferenceMaterial(
+    name="SLAP_O",
+    d_true=-55.5,
+    u_true=0.0,  # Primary VSMOW-SLAP scale-defining standard (exact by definition)
+    aliases=["SLAP"],
+    target_column="d18o",
+)
+
 VSMOW2_O = ReferenceMaterial(
     name="VSMOW2_O",
     d_true=0.0,
     u_true=0.02,
-    aliases=["VSMOW2", "VSMOW-2", "VSMOW"],
+    aliases=["VSMOW2", "VSMOW-2"],
     target_column="d18o",
 )
 
@@ -230,7 +265,7 @@ SLAP2_O = ReferenceMaterial(
     name="SLAP2_O",
     d_true=-55.5,
     u_true=0.02,
-    aliases=["SLAP2", "SLAP-2", "SLAP"],
+    aliases=["SLAP2", "SLAP-2"],
     target_column="d18o",
 )
 
@@ -245,7 +280,7 @@ GISP_O = ReferenceMaterial(
 USGS45_O = ReferenceMaterial(
     name="USGS45_O",
     d_true=-2.238,
-    u_true=0.011,
+    u_true=0.0055,  # k=1 standard uncertainty (USGS RSIL expanded U(k=2) = 0.011 ‰)
     aliases=["USGS45", "USGS-45"],
     target_column="d18o",
 )
@@ -253,7 +288,7 @@ USGS45_O = ReferenceMaterial(
 USGS46_O = ReferenceMaterial(
     name="USGS46_O",
     d_true=-29.80,
-    u_true=0.03,
+    u_true=0.015,  # k=1 standard uncertainty (USGS RSIL expanded U(k=2) = 0.03 ‰)
     aliases=["USGS46", "USGS-46"],
     target_column="d18o",
 )
@@ -261,7 +296,7 @@ USGS46_O = ReferenceMaterial(
 USGS47_O = ReferenceMaterial(
     name="USGS47_O",
     d_true=-19.80,
-    u_true=0.02,
+    u_true=0.01,  # k=1 standard uncertainty (USGS RSIL expanded U(k=2) = 0.02 ‰)
     aliases=["USGS47", "USGS-47"],
     target_column="d18o",
 )
@@ -269,11 +304,12 @@ USGS47_O = ReferenceMaterial(
 USGS48_O = ReferenceMaterial(
     name="USGS48_O",
     d_true=-2.224,
-    u_true=0.012,
+    u_true=0.006,  # k=1 standard uncertainty (USGS RSIL expanded U(k=2) = 0.012 ‰)
     aliases=["USGS48", "USGS-48"],
     target_column="d18o",
 )
 
+# Laboratory working standards (LIH; external labs should override via register_standard())
 MAR_O = ReferenceMaterial(
     name="Mar_O",
     d_true=-0.027,
@@ -318,6 +354,8 @@ NIST8541 = ReferenceMaterial(
     mass_fraction=100.0,
 )
 
+# Note: NIST COA certifies total carbon mass_fraction (17.68 ± 0.19 %wt);
+# d_true = -25.60 ± 0.20 ‰ is an uncertified consensus/laboratory value.
 SRM1649A = ReferenceMaterial(
     name="1649a",
     d_true=-25.60,
@@ -325,6 +363,7 @@ SRM1649A = ReferenceMaterial(
     aliases=["NIST1649a", "NIST-1649a", "SRM 1649a", "SRM-1649a", "1649A", "Urban Dust"],
     target_column="d13c",
     mass_fraction=17.68,
+    u_mass_fraction=0.19,
 )
 # Alias for backward compatibility
 SRM1649a = SRM1649A  # pylint: disable=invalid-name
@@ -332,7 +371,7 @@ SRM1649a = SRM1649A  # pylint: disable=invalid-name
 NBS19_C = ReferenceMaterial(
     name="NBS19",
     d_true=1.95,
-    u_true=0.02,
+    u_true=0.0,  # Exact VPDB scale-defining primary standard by definition
     aliases=["NBS-19", "NIST8544", "TS-limestone"],
     target_column="d13c",
     mass_fraction=12.00,
@@ -419,11 +458,22 @@ USGS63_C = ReferenceMaterial(
     mass_fraction=49.48,
 )
 
+# Note: IAEA-601 is certified for d18O; d13C = -28.81 ± 0.04 ‰ is an IAEA information value.
+IAEA601_C = ReferenceMaterial(
+    name="IAEA-601_C",
+    d_true=-28.81,
+    u_true=0.04,
+    aliases=["IAEA-601", "IAEA601"],
+    target_column="d13c",
+    mass_fraction=68.85,
+)
+
+# Laboratory / lot-specific working standards (override via register_standard() for other lots)
 BENZOIC_ACID_C = ReferenceMaterial(
     name="Benzoic Acid",
     d_true=-28.80,
     u_true=0.10,
-    aliases=["ac benzoico", "Acido Benzoico", "Benzoic", "IAEA-601"],
+    aliases=["ac benzoico", "Acido Benzoico", "Benzoic"],
     target_column="d13c",
     mass_fraction=68.85,
 )
@@ -456,6 +506,8 @@ DEFAULT_STANDARDS = [
     USGS63_N,
     ACETANILIDE_N,
     # Water 2H
+    VSMOW_H,
+    SLAP_H,
     VSMOW2_H,
     SLAP2_H,
     GISP_H,
@@ -468,6 +520,8 @@ DEFAULT_STANDARDS = [
     MENDOZA_H,
     ANTARTIDA_H,
     # Water 18O
+    VSMOW_O,
+    SLAP_O,
     VSMOW2_O,
     SLAP2_O,
     GISP_O,
@@ -492,6 +546,7 @@ DEFAULT_STANDARDS = [
     USGS61_C,
     USGS62_C,
     USGS63_C,
+    IAEA601_C,
     BENZOIC_ACID_C,
     ACETANILIDE_C,
 ]

@@ -7,7 +7,7 @@ import re
 import datetime
 from datetime import datetime as dt
 import warnings
-from typing import List, Dict, Optional
+from typing import Callable, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -304,7 +304,22 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                 self._alerts = pd.DataFrame(alerts).drop_duplicates()
             return
 
-        # --- 0b. Double Drop / Response Anomaly Check ---
+        # --- 0b. Blank Subtraction Singularity Check ---
+        if self.blank_correction_applied and "area_net" in valid.columns:
+            bad_blank = valid[valid["area_net"].notna() & (valid["area_net"] <= 0)]
+            for _, row in bad_blank.iterrows():
+                alerts.append(
+                    {
+                        "row": row.get("row", -1),
+                        "sample_name": row["sample_name"],
+                        "reason": (
+                            "Blank Subtraction Invalid: Raw peak area <= mean blank area "
+                            "(net area <= 0). Delta set to NaN."
+                        ),
+                    }
+                )
+
+        # --- 0c. Double Drop / Response Anomaly Check ---
         area_col = self._find_preferred_area_column(valid)
         weighed = pd.DataFrame()
         if "amount" in valid.columns and area_col:
@@ -360,6 +375,27 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                     }
                 )
             alerts.extend(self._check_extrapolation_alerts(valid, norm_col))
+
+        # --- 1b. Calibration Lack-of-Fit Check (Multi-Point OLS Chi-Squared) ---
+        if (
+            self.summary is not None
+            and self.strategy is not None
+            and len(self.anchors) >= 3
+            and getattr(self.strategy, "lack_of_fit_pvalue", 1.0) < 0.05
+        ):
+            alerts.append(
+                {
+                    "row": -1,
+                    "sample_name": "Calibration Curve",
+                    "reason": (
+                        "Calibration Lack-of-Fit: Multi-point anchor residuals "
+                        f"(s_y/x = {self.strategy.residual_std_err:.3f} ‰, "
+                        f"reduced χ² = {self.strategy.reduced_chi_squared:.2f}, "
+                        f"p = {self.strategy.lack_of_fit_pvalue:.4g}) exceed stated anchor "
+                        "uncertainties. Inspect anchors, nonlinearity, or pre-calibration corrections."
+                    ),
+                }
+            )
 
         # --- 2. Precision Check (Variance) & Small-N Flyer Pinpointing ---
         # Note: Classical parametric outlier tests (Grubbs', Dixon's Q) have poor statistical power
@@ -539,13 +575,24 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
     # --- Standards Management ---
 
+    def _warn_anchor_control_overlap(self):
+        """Warns if any standard is registered as both an anchor and a QC control."""
+        overlap = sorted(set(self.anchors.keys()) & set(self.controls.keys()))
+        if overlap:
+            warnings.warn(
+                f"Standard(s) {overlap} registered as both Anchor and Control. "
+                "Using calibration anchors as trueness controls causes circular QA/QC validation."
+            )
+
     def set_anchors(self, names: List[str | ReferenceMaterial]):
         """Registers the standards used to BUILD the calibration curve."""
         self.anchors = self._resolve_standards(names)
+        self._warn_anchor_control_overlap()
 
     def set_controls(self, names: List[str | ReferenceMaterial]):
         """Registers standards used to CHECK accuracy (QC), not for fitting."""
         self.controls = self._resolve_standards(names)
+        self._warn_anchor_control_overlap()
 
     def set_drift_monitors(self, names: List[str | ReferenceMaterial]):
         """Registers standards used to monitor analytical DRIFT."""
@@ -781,14 +828,32 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
         a_net = a_raw - a_blk
         full_blank_mask = self._is_blank_mask(self.replicates)
-        d_corr = pd.Series(
-            np.where(
-                full_blank_mask,
-                d_raw,
-                (a_raw * d_raw - a_blk * d_blk) / a_net,
-            ),
-            index=self.replicates.index,
+
+        invalid_mask = (
+            (~full_blank_mask)
+            & (~self.replicates["excluded"])
+            & a_net.notna()
+            & (a_net <= 0)
         )
+        if invalid_mask.any():
+            bad_rows = (
+                self.replicates.loc[invalid_mask, "row"].tolist()
+                if "row" in self.replicates.columns
+                else []
+            )
+            warnings.warn(
+                f"Blank subtraction yielded non-positive net peak area (area_net <= 0) "
+                f"for row(s) {bad_rows}. Resulting blank-corrected delta set to NaN."
+            )
+
+        valid_div = (~full_blank_mask) & a_net.notna() & (a_net > 0)
+        d_corr_arr = np.full(len(self.replicates), np.nan, dtype=float)
+        d_corr_arr[full_blank_mask.values] = d_raw.values[full_blank_mask.values]
+        valid_idx = valid_div.values
+        d_corr_arr[valid_idx] = (
+            a_raw.values[valid_idx] * d_raw.values[valid_idx] - a_blk * d_blk
+        ) / a_net.values[valid_idx]
+        d_corr = pd.Series(d_corr_arr, index=self.replicates.index)
 
         self.replicates["area_net"] = a_net
         self.replicates["d_blank_corrected"] = d_corr
@@ -1569,12 +1634,12 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         for col in self._metadata_cols:
             self.summary[col] = self.summary.index.map(self.metadata[col])
 
-    def _compute_precalibration_uncertainties(
+    def _compute_legacy_precalibration_uncertainties(
         self, summary_data: pd.DataFrame, anchor_rows: pd.DataFrame
     ) -> pd.DataFrame:
         """
-        Computes sample-level pre-calibration standard uncertainties (u_blank, u_linearity, u_drift)
-        on the working scale for each group in self.summary.
+        Fallback independent working-scale pre-calibration uncertainty calculation
+        for custom strategies that do not expose predict_from_anchor_means().
         """
         groups = summary_data.groupby("group_name")
         u_blank_map = {}
@@ -1595,7 +1660,6 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         )
 
         for gname, grp in groups:
-            # 1. Blank uncertainty via Kragten mass-balance perturbation
             u_b = 0.0
             if self.blank_correction_applied and self.blank_info:
                 area_col = self.blank_info["area_column"]
@@ -1617,7 +1681,6 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                         )
             u_blank_map[gname] = float(u_b)
 
-            # 2. Linearity slope uncertainty: |A_samp - A_ref| * u(m_lin)
             u_l = 0.0
             if (
                 self.linearity_correction_applied
@@ -1631,7 +1694,6 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                     u_l = abs(a_samp - area_ref) * float(self.linearity_std_err)
             u_lin_map[gname] = float(u_l)
 
-            # 3. Drift slope uncertainty: |row_samp - row_anchors| * u(m_drift)
             u_d = 0.0
             if self.drift_correction_applied and self.drift_std_err and "row" in grp.columns:
                 r_samp = float(grp["row"].mean())
@@ -1642,6 +1704,156 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         self.summary["u_linearity"] = pd.Series(u_lin_map)
         self.summary["u_drift"] = pd.Series(u_drift_map)
         return self.summary
+
+    def _build_joint_precal_context(
+        self, summary_data: pd.DataFrame, anchor_names: List[str], anchor_trues: np.ndarray
+    ) -> tuple[
+        Callable[[float, float, float, float], np.ndarray],
+        Optional[np.ndarray],
+        Optional[np.ndarray],
+        Optional[np.ndarray],
+    ]:
+        """Builds a vectorized end-to-end prediction function for joint Kragten perturbation."""
+        group_names_arr = summary_data["group_name"].values
+        summary_index = list(self.summary.index)
+
+        pre_blank_col = (
+            "d_memory_corrected"
+            if (
+                self.memory_correction_applied
+                and "d_memory_corrected" in summary_data.columns
+            )
+            else self.config.target_column
+        )
+        base_vals = summary_data[pre_blank_col].values.astype(float)
+
+        has_blank = bool(self.blank_correction_applied and self.blank_info)
+        a_raw_blk = None
+        if has_blank:
+            blank_area_col = self.blank_info["area_column"]
+            if blank_area_col in summary_data.columns:
+                a_raw_blk = summary_data[blank_area_col].values.astype(float)
+
+        a_lin_arr = None
+        area_ref_val = 0.0
+        if self.linearity_correction_applied and self.linearity_info:
+            lin_area_col = self.linearity_info["area_column"]
+            if lin_area_col in summary_data.columns:
+                a_lin_arr = summary_data[lin_area_col].values.astype(float)
+            area_ref_val = float(self.linearity_area_ref or 0.0)
+
+        row_arr = (
+            summary_data["row"].values.astype(float)
+            if "row" in summary_data.columns
+            else None
+        )
+
+        def eval_predictions(
+            a_blk_val: float, d_blk_val: float, m_lin_val: float, m_drift_val: float
+        ) -> np.ndarray:
+            vals = base_vals.copy()
+            if has_blank and a_raw_blk is not None:
+                a_net_arr = a_raw_blk - a_blk_val
+                valid_div = (~np.isnan(a_net_arr)) & (a_net_arr > 0)
+                new_vals = np.full_like(vals, np.nan)
+                new_vals[valid_div] = (
+                    a_raw_blk[valid_div] * vals[valid_div] - a_blk_val * d_blk_val
+                ) / a_net_arr[valid_div]
+                vals = new_vals
+            if self.linearity_correction_applied and a_lin_arr is not None:
+                vals = vals - m_lin_val * (a_lin_arr - area_ref_val)
+            if self.drift_correction_applied and row_arr is not None:
+                vals = vals - m_drift_val * row_arr
+
+            grouped = pd.Series(vals).groupby(group_names_arr).mean()
+            samp_means = grouped.reindex(summary_index).values.astype(float)
+            anc_means = grouped.reindex(anchor_names).values.astype(float)
+            return self.strategy.predict_from_anchor_means(anc_means, anchor_trues, samp_means)
+
+        return eval_predictions, a_raw_blk, a_lin_arr, row_arr
+
+    def _compute_precalibration_uncertainties(
+        self, summary_data: pd.DataFrame, anchor_rows: pd.DataFrame
+    ) -> pd.DataFrame:
+        """
+        Computes sample-level pre-calibration variances (var_blank, var_linearity, var_drift)
+        on the calibrated scale by jointly perturbing shared pre-calibration parameters
+        across BOTH anchor replicates and sample replicates in the end-to-end Kragten pipeline.
+        """
+        try:
+            anchor_names, _, anchor_trues = self.strategy.get_anchor_arrays()
+        except NotImplementedError:
+            return self._compute_legacy_precalibration_uncertainties(
+                summary_data, anchor_rows
+            )
+
+        eval_fn, a_raw_blk, a_lin_arr, row_arr = self._build_joint_precal_context(
+            summary_data, anchor_names, anchor_trues
+        )
+
+        var_blank = np.zeros(len(self.summary), dtype=float)
+        var_linearity = np.zeros(len(self.summary), dtype=float)
+        var_drift = np.zeros(len(self.summary), dtype=float)
+
+        has_blank = bool(self.blank_correction_applied and self.blank_info)
+        a_blk_0 = float(self.blank_info["mean_area"]) if has_blank else 0.0
+        d_blk_0 = float(self.blank_info["mean_delta"]) if has_blank else 0.0
+        m_lin_0 = float(self.linearity_slope or 0.0) if self.linearity_correction_applied else 0.0
+        m_drift_0 = float(self.drift_slope or 0.0) if self.drift_correction_applied else 0.0
+
+        def central_diff(idx: int, step: float) -> np.ndarray:
+            p_plus = [a_blk_0, d_blk_0, m_lin_0, m_drift_0]
+            p_minus = list(p_plus)
+            p_plus[idx] += step
+            p_minus[idx] -= step
+            return (eval_fn(*p_plus) - eval_fn(*p_minus)) / 2.0
+
+        # 1. Joint Blank Uncertainty (A_blk, d_blk)
+        if has_blank and a_raw_blk is not None:
+            u_a_blk = float(self.blank_info.get("sem_area", 0.0))
+            u_d_blk = float(self.blank_info.get("sem_delta", 0.0))
+            pos_margins = a_raw_blk[(~np.isnan(a_raw_blk)) & (a_raw_blk > a_blk_0)] - a_blk_0
+            if u_a_blk > 0 and pos_margins.size > 0:
+                h_a = min(u_a_blk, 0.25 * float(pos_margins.min()))
+                if h_a > 0:
+                    dy_a = central_diff(0, h_a) * (u_a_blk / h_a)
+                    var_blank += np.nan_to_num(dy_a**2, nan=0.0)
+            if u_d_blk > 0:
+                var_blank += np.nan_to_num(central_diff(1, u_d_blk) ** 2, nan=0.0)
+
+        # 2. Joint Linearity Slope Uncertainty (invariant to area_ref)
+        if self.linearity_correction_applied and self.linearity_std_err and a_lin_arr is not None:
+            var_linearity = np.nan_to_num(
+                central_diff(2, float(self.linearity_std_err)) ** 2, nan=0.0
+            )
+
+        # 3. Joint Drift Slope Uncertainty
+        if self.drift_correction_applied and self.drift_std_err and row_arr is not None:
+            var_drift = np.nan_to_num(
+                central_diff(3, float(self.drift_std_err)) ** 2, nan=0.0
+            )
+
+        self.summary["var_blank"] = var_blank
+        self.summary["var_linearity"] = var_linearity
+        self.summary["var_drift"] = var_drift
+        self.summary["u_blank"] = np.sqrt(var_blank)
+        self.summary["u_linearity"] = np.sqrt(var_linearity)
+        self.summary["u_drift"] = np.sqrt(var_drift)
+        return self.summary
+
+    def _compute_measurement_uncertainties(
+        self, stats_df: pd.DataFrame, use_method_precision: bool
+    ) -> tuple[pd.Series, pd.Series]:
+        """Computes display SEM (with n=1 fallback) and floored measurement uncertainty."""
+        prec = self.config.method_precision if self.config.method_precision > 0 else 0.10
+        if use_method_precision:
+            forced = prec / np.sqrt(stats_df["count"])
+            return forced, forced
+        sem_filled = stats_df["sem"].fillna(prec / np.sqrt(stats_df["count"]))
+        if self.config.method_precision > 0:
+            floor = self.config.method_precision / np.sqrt(stats_df["count"])
+            return sem_filled, np.maximum(sem_filled, floor)
+        return sem_filled, sem_filled
 
     def process(self, strategy: CalibrationStrategy, use_method_precision: bool = False):
         """
@@ -1680,14 +1892,9 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         anchor_stats = anchor_rows.groupby("canonical_name")["working_value"].agg(
             ["mean", "sem", "count"]
         )
-
-        prec = self.config.method_precision if self.config.method_precision > 0 else 0.10
-        if use_method_precision:
-            anchor_stats["sem"] = prec / np.sqrt(anchor_stats["count"])
-        else:
-            anchor_stats["sem"] = anchor_stats["sem"].fillna(
-                prec / np.sqrt(anchor_stats["count"])
-            )
+        _, anchor_stats["sem"] = self._compute_measurement_uncertainties(
+            anchor_stats, use_method_precision
+        )
 
         strategy.fit(anchor_stats, self.anchors)
 
@@ -1708,13 +1915,9 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         self.summary = summary_data.groupby("group_name")["working_value"].agg(
             ["mean", "sem", "count"]
         )
-
-        if use_method_precision:
-            self.summary["sem"] = prec / np.sqrt(self.summary["count"])
-        else:
-            self.summary["sem"] = self.summary["sem"].fillna(
-                prec / np.sqrt(self.summary["count"])
-            )
+        self.summary["sem"], self.summary["u_measurement"] = (
+            self._compute_measurement_uncertainties(self.summary, use_method_precision)
+        )
 
         # Compute pre-calibration uncertainty terms (u_blank, u_linearity, u_drift)
         self._compute_precalibration_uncertainties(summary_data, anchor_rows)
@@ -1782,7 +1985,6 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         1-sigma uncertainty and the percentage variance contribution of each source:
         - pct_measurement (replicate repeatability / method precision)
         - pct_anchors (anchor measurement SEMs + certificate uncertainties)
-        - pct_fit_residual (OLS regression excess residual scatter for 3+ anchors)
         - pct_blank (mass-balance blank area & delta uncertainties)
         - pct_linearity (linearity slope uncertainty)
         - pct_drift (drift slope uncertainty)
@@ -1794,7 +1996,6 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             "combined_uncertainty",
             "pct_measurement",
             "pct_anchors",
-            "pct_fit_residual",
             "pct_blank",
             "pct_linearity",
             "pct_drift",
@@ -1820,11 +2021,17 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                 row = self.summary.loc[sample_name].copy()
                 row["True_Value"] = std_obj.d_true
                 row["u_True"] = std_obj.u_true
-                row["Bias"] = row[target_col] - std_obj.d_true
+                bias_val = float(row[target_col] - std_obj.d_true)
+                row["Bias"] = bias_val
                 u_bias = float(
                     np.sqrt(row["combined_uncertainty"] ** 2 + std_obj.u_true**2)
                 )
-                en_score = abs(row["Bias"]) / (2.0 * u_bias) if u_bias > 0 else 0.0
+                if u_bias > 0:
+                    en_score = abs(bias_val) / (2.0 * u_bias)
+                elif bias_val == 0.0:
+                    en_score = 0.0
+                else:
+                    en_score = float("inf")
                 row["En_Score"] = en_score
                 row["Within_Unc"] = bool(en_score <= 1.0)
                 qc_rows.append(row)

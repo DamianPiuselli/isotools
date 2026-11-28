@@ -2,7 +2,8 @@
 Abstract base classes for calibration strategies.
 """
 from abc import ABC, abstractmethod
-from typing import Dict
+from typing import Dict, List, Tuple
+import numpy as np
 import pandas as pd
 from ..models import ReferenceMaterial
 
@@ -52,3 +53,25 @@ class CalibrationStrategy(ABC):
             summary_df: Aggregated sample stats.
             target_col: Name of the original target column.
         """
+
+    def get_anchor_arrays(self) -> Tuple[List[str], np.ndarray, np.ndarray]:
+        """
+        Returns (anchor_names, anchor_means, anchor_trues) in the strategy's fit order.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement get_anchor_arrays()."
+        )
+
+    def predict_from_anchor_means(
+        self,
+        anchor_means: np.ndarray,
+        anchor_trues: np.ndarray,
+        sample_means: np.ndarray,
+    ) -> np.ndarray:
+        """
+        Predicts normalized sample delta values from perturbed anchor means,
+        anchor certified values, and sample working means.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement predict_from_anchor_means()."
+        )

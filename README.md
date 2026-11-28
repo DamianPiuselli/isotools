@@ -15,7 +15,7 @@
   `Exclusions` $\rightarrow$ `Memory` $\rightarrow$ `Blank` $\rightarrow$ `Linearity` $\rightarrow$ `Linear Drift` $\rightarrow$ `Scale Normalization`.
 
 - **Rigorous Kragten Uncertainty Propagation**  
-  Propagates sample repeatability, certified anchor uncertainties, multi-point calibration lack-of-fit leverage ($s_{\text{excess}}$), and pre-calibration variance into a full percentage budget (`batch.uncertainty_budget`).
+  Propagates sample repeatability, certified anchor uncertainties ($1\sigma$), and joint pre-calibration variance (`blank`, `linearity`, `drift`) into a full FIRMS-aligned percentage budget (`batch.uncertainty_budget`).
 
 - **Automated QA/QC & Trueness Diagnostics**  
   Automated detection for missing sample peaks, autosampler double drops, peak-area anomalies, and small-$N$ replicate flyer pinpointing, alongside ISO 17025 $E_n$ scores and longitudinal Shewhart control charts (`QualityControlLog`).
