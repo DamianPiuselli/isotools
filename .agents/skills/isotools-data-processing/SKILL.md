@@ -54,9 +54,9 @@ print(batch.alerts)
 
 #### Diagnostic Evaluation Rules:
 1. **Missing Sample Peaks:** Rows missing from the expected sequence indicate an autosampler drop failure.
-2. **Double Drops / Abnormal Response:** In weighed runs, response factor $> 1.5\times$ run median indicates a double drop or weighing error. In unweighed runs (liquid water), peak area $< 0.5\times$ or $> 1.5\times$ run median indicates injection anomalies.
-3. **Severe Signal Amplitude Drops:** Amplitudes $< 50\%$ of run median frequently indicate partial blockages or leaks.
-4. **Replicate Flyers ($n \ge 3$):** Sample standard deviations $> 3 \times \sigma_{\text{method}}$ pinpoint specific flyer rows compared to the group median.
+2. **Double Drops / Abnormal Response:** In weighed runs, response factor $\gt 1.5\times$ run median indicates a double drop or weighing error. In unweighed runs (liquid water), peak area $\lt 0.5\times$ or $\gt 1.5\times$ run median indicates injection anomalies.
+3. **Severe Signal Amplitude Drops:** Amplitudes < 50% of run median frequently indicate partial blockages or leaks.
+4. **Replicate Flyers ($n \ge 3$):** Sample standard deviations $\gt 3 \times \sigma_{\text{method}}$ pinpoint specific flyer rows compared to the group median.
 
 #### Applying Exclusions:
 Never exclude data silently. Document the specific row number and physical reason:
@@ -98,6 +98,9 @@ lab_std = ReferenceMaterial(
 )
 register_standard(lab_std)
 batch.set_anchors(["Lab-Water-1", "VSMOW2_O", "SLAP2_O"])
+
+# Or pass project-specific standards locally without mutating DEFAULT_STANDARDS:
+# batch = Batch("my_sequence.xlsx", config=WATER_O, custom_standards=[lab_std])
 ```
 
 ---
@@ -178,12 +181,13 @@ print(batch.uncertainty_budget)
 Export auditable Excel spreadsheets and interactive HTML dashboards:
 
 ```python
-# Multi-sheet Excel export (Results, QAQC, Uncertainty_Budget, Parameters)
+# Multi-sheet Excel export (Results, QAQC, Uncertainty_Budget, Alerts, Replicates, Parameters)
+# Full floating-point precision by default (round_decimals=None)
 batch.save_report("Analysis_Results.xlsx")
 
 # Standalone interactive Plotly HTML report
 # Use offline=True for air-gapped lab workstations without internet access
-batch.save_html_report("Analysis_Report.html", offline=True)
+batch.save_html_report("Analysis_Report.html", offline=True, lab_name=None, logo_path=None)
 
 # For dual-isotope runs (e.g. 2H and 18O or 13C and 15N)
 from isotools import generate_dual_isotope_html_report
@@ -198,7 +202,7 @@ generate_dual_isotope_html_report(
 # For long-term lab QA/QC tracking
 from isotools import QualityControlLog
 qc_log = QualityControlLog("lab_qc_history.csv")
-qc_log.record_batch(batch)
+qc_log.record_batch(batch)  # skips duplicate sequence/date/standard rows by default
 qc_log.save_shewhart_html("USGS35", "USGS35_Shewhart.html", offline=True)
 ```
 
@@ -209,4 +213,4 @@ qc_log.save_shewhart_html("USGS35", "USGS35_Shewhart.html", offline=True)
 1. **Non-Destructive Integrity:** Never mutate raw columns in `batch.data_view` or `batch.replicates`. All corrections must proceed through standard `Batch` methods (`apply_blank_correction`, `apply_drift_correction`, etc.).
 2. **Never Blindly Apply Corrections:** Always check `check_drift()` and `check_linearity()` before applying drift or linearity corrections. If $p \ge 0.05$ or $R^2 \approx 0$, applying a correction injects artificial noise rather than removing a physical trend.
 3. **Use Unrounded Data for Downstream Math:** When computing custom metrics or passing data to external scientific libraries, use `batch.get_report(round_decimals=None)` and `batch.get_qaqc(round_decimals=None)` to avoid cumulative rounding errors.
-4. **Mathematical Formatting in Summaries:** When reporting math formulas in Markdown artifacts, place display math `$$` on dedicated lines with blank lines above and below. Use `\text{...}` instead of `\mathrm{...}` for non-ASCII units (`\text{‰}`).
+4. **Mathematical Formatting in Summaries:** Place display math `$$` on dedicated lines with blank lines above and below, use `\text{...}` instead of `\mathrm{...}` for non-ASCII units (`\text{‰}`), avoid `\%`/`\,`/`}_` italic collisions inside inline math, avoid `-` or `/` touching `$`, and use `\lt`/`\gt` for inequalities.

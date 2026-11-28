@@ -6,58 +6,58 @@ One of the most tedious parts of IRMS data processing is matching raw sample ide
 
 `isotools` comes pre-loaded with international IAEA, USGS, and NIST reference materials as well as regional working standards in `isotools.standards`:
 
-All built-in `u_true` values follow the strict $1\sigma$ ($k=1$) standard uncertainty convention; primary scale-defining anchors (`VSMOW_H/O`, `SLAP_H/O`, `NBS19_C`, and `USGS32` at $+180\,\text{‰}$) carry $u_{\text{true}} = 0.0\,\text{‰}$ by scale definition.
+All built-in `u_true` values follow the strict $1\sigma$ ($k=1$) standard uncertainty convention; primary scale-defining anchors (`VSMOW_H/O`, `SLAP_H/O`, `NBS19_C`, and `USGS32` at +180 ‰) carry $u_{\text{true}} = 0.0\ \text{‰}$ by scale definition.
 
 ### 1. Nitrogen ($\delta^{15}\text{N}$ vs. AIR-N2, `target_column="d15n"`)
--   **Nitrates & Ammonium Salts (with $\text{\%N}$ `mass_fraction`):**
-    -   `USGS32` ($+180.0\,\text{‰}$, $13.85\,\text{\%N}$)
-    -   `USGS34` ($-1.8\,\text{‰}$, $13.85\,\text{\%N}$)
-    -   `USGS35` ($+2.7\,\text{‰}$, $16.47\,\text{\%N}$)
-    -   `IAEA_N1` (`IAEA-N-1`, $+0.4\,\text{‰}$, $21.20\,\text{\%N}$)
-    -   `IAEA_N2` (`IAEA-N-2`, $+20.3\,\text{‰}$, $21.20\,\text{\%N}$)
-    -   `IAEA_NO3` (`IAEA-NO-3`, $+4.7\,\text{‰}$, $13.85\,\text{\%N}$)
--   **Organic & Amino Acid Standards (with $\text{\%N}$ `mass_fraction`):**
-    -   `IAEA600_N` (`IAEA-600_N`, Caffeine, $+1.0\,\text{‰}$, $28.85\,\text{\%N}$)
-    -   `USGS40_N` (L-glutamic acid, $-4.52\,\text{‰}$, $9.52\,\text{\%N}$)
-    -   `USGS41A_N` (`USGS41a_N`, L-glutamic acid enriched, $+47.55\,\text{‰}$, $9.52\,\text{\%N}$)
-    -   `USGS61_N` ($-2.87\,\text{‰}$), `USGS62_N` ($+20.17\,\text{‰}$), `USGS63_N` ($+37.83\,\text{‰}$) (Caffeines, $28.85\,\text{\%N}$)
-    -   `ACETANILIDE_N` (`Acetanilide_N`, $+1.18\,\text{‰}$, $10.36\,\text{\%N}$, lot-specific working standard)
+-   **Nitrates & Ammonium Salts (with %N `mass_fraction`):**
+    -   `USGS32` (+180.0 ‰, 13.85 %N)
+    -   `USGS34` (-1.8 ‰, 13.85 %N)
+    -   `USGS35` (+2.7 ‰, 16.47 %N)
+    -   `IAEA_N1` (`IAEA-N-1`, +0.4 ‰, 21.20 %N)
+    -   `IAEA_N2` (`IAEA-N-2`, +20.3 ‰, 21.20 %N)
+    -   `IAEA_NO3` (`IAEA-NO-3`, +4.7 ‰, 13.85 %N)
+-   **Organic & Amino Acid Standards (with %N `mass_fraction`):**
+    -   `IAEA600_N` (`IAEA-600_N`, Caffeine, +1.0 ‰, 28.85 %N)
+    -   `USGS40_N` (L-glutamic acid, -4.52 ‰, 9.52 %N)
+    -   `USGS41A_N` (`USGS41a_N`, L-glutamic acid enriched, +47.55 ‰, 9.52 %N)
+    -   `USGS61_N` (-2.87 ‰), `USGS62_N` (+20.17 ‰), `USGS63_N` (+37.83 ‰) (Caffeines, 28.85 %N)
+    -   `ACETANILIDE_N` (`Acetanilide_N`, +1.18 ‰, 10.36 %N, lot-specific working standard)
 
 ### 2. Water Hydrogen ($\delta^{2}\text{H}$ vs. VSMOW-SLAP, `target_column="d2h"`)
--   **Primary Scale-Defining & International Reference Waters:** `VSMOW_H` ($0.0\,\text{‰}$), `SLAP_H` ($-428.0\,\text{‰}$), `VSMOW2_H` ($0.0\,\text{‰}$), `SLAP2_H` ($-427.5\,\text{‰}$), `GISP_H` ($-189.5\,\text{‰}$), `USGS45_H` ($-10.3\,\text{‰}$), `USGS46_H` ($-235.8\,\text{‰}$), `USGS47_H` ($-150.2\,\text{‰}$), `USGS48_H` ($-2.0\,\text{‰}$)
--   **Laboratory Working Standards (LIH; override via `register_standard()` for external labs):** `MAR_H` (`Mar_H`, $-0.49\,\text{‰}$), `BUENOS_AIRES_H` (`Buenos Aires_H`, $-36.92\,\text{‰}$), `MENDOZA_H` (`Mendoza_H`, $-72.07\,\text{‰}$), `ANTARTIDA_H` (`Antartida_H`, $-94.89\,\text{‰}$)
+-   **Primary Scale-Defining & International Reference Waters:** `VSMOW_H` (0.0 ‰), `SLAP_H` (-428.0 ‰), `VSMOW2_H` (0.0 ‰), `SLAP2_H` (-427.5 ‰), `GISP_H` (-189.5 ‰), `USGS45_H` (-10.3 ‰), `USGS46_H` (-235.8 ‰), `USGS47_H` (-150.2 ‰), `USGS48_H` (-2.0 ‰)
+-   **Laboratory Working Standards (LIH; override via `register_standard()` for external labs):** `MAR_H` (`Mar_H`, -0.49 ‰), `BUENOS_AIRES_H` (`Buenos Aires_H`, -36.92 ‰), `MENDOZA_H` (`Mendoza_H`, -72.07 ‰), `ANTARTIDA_H` (`Antartida_H`, -94.89 ‰)
 
 ### 3. Water Oxygen ($\delta^{18}\text{O}$ vs. VSMOW-SLAP, `target_column="d18o"`)
--   **Primary Scale-Defining & International Reference Waters:** `VSMOW_O` ($0.0\,\text{‰}$), `SLAP_O` ($-55.5\,\text{‰}$), `VSMOW2_O` ($0.0\,\text{‰}$), `SLAP2_O` ($-55.5\,\text{‰}$), `GISP_O` ($-24.76\,\text{‰}$), `USGS45_O` ($-2.238\,\text{‰}$), `USGS46_O` ($-29.80\,\text{‰}$), `USGS47_O` ($-19.80\,\text{‰}$), `USGS48_O` ($-2.224\,\text{‰}$)
--   **Laboratory Working Standards (LIH; override via `register_standard()` for external labs):** `MAR_O` (`Mar_O`, $-0.027\,\text{‰}$), `BUENOS_AIRES_O` (`Buenos Aires_O`, $-5.442\,\text{‰}$), `MENDOZA_O` (`Mendoza_O`, $-11.362\,\text{‰}$), `ANTARTIDA_O` (`Antartida_O`, $-12.78\,\text{‰}$)
+-   **Primary Scale-Defining & International Reference Waters:** `VSMOW_O` (0.0 ‰), `SLAP_O` (-55.5 ‰), `VSMOW2_O` (0.0 ‰), `SLAP2_O` (-55.5 ‰), `GISP_O` (-24.76 ‰), `USGS45_O` (-2.238 ‰), `USGS46_O` (-29.80 ‰), `USGS47_O` (-19.80 ‰), `USGS48_O` (-2.224 ‰)
+-   **Laboratory Working Standards (LIH; override via `register_standard()` for external labs):** `MAR_O` (`Mar_O`, -0.027 ‰), `BUENOS_AIRES_O` (`Buenos Aires_O`, -5.442 ‰), `MENDOZA_O` (`Mendoza_O`, -11.362 ‰), `ANTARTIDA_O` (`Antartida_O`, -12.78 ‰)
 
 ### 4. Carbon ($\delta^{13}\text{C}$ vs. VPDB, `target_column="d13c"`)
--   **Carbonates, Graphites & Sugars (with $\text{\%C}$ `mass_fraction`):**
-    -   `NBS19_C` (`NBS19`, $+1.95\,\text{‰}$, $12.00\,\text{\%C}$)
-    -   `NBS18_C` (`NBS18`, $-5.014\,\text{‰}$, $12.00\,\text{\%C}$)
-    -   `IAEA603_C` (`IAEA-603`, $+2.46\,\text{‰}$, $12.00\,\text{\%C}$)
-    -   `IAEA_CH6` (`IAEA-CH-6`, Sucrose, $-10.449\,\text{‰}$, $42.10\,\text{\%C}$)
-    -   `NIST8541` (USGS24 Graphite, $-16.05\,\text{‰}$, $100.0\,\text{\%C}$)
-    -   `SRM1649A` (`1649a`, Urban Dust, $-25.60\,\text{‰}$ consensus, $17.68 \pm 0.19\,\text{\%C}$ certified)
--   **Organic & Amino Acid Standards (with $\text{\%C}$ `mass_fraction`):**
-    -   `IAEA600_C` (`IAEA-600_C`, Caffeine, $-27.771\,\text{‰}$, $49.48\,\text{\%C}$)
-    -   `IAEA601_C` (`IAEA-601_C`, Benzoic acid, $-28.81\,\text{‰}$ IAEA information value, $68.85\,\text{\%C}$)
-    -   `USGS40_C` (L-glutamic acid, $-26.39\,\text{‰}$, $40.82\,\text{\%C}$)
-    -   `USGS41A_C` (`USGS41a_C`, L-glutamic acid enriched, $+36.55\,\text{‰}$, $40.82\,\text{\%C}$)
-    -   `USGS61_C` ($-35.05\,\text{‰}$), `USGS62_C` ($-14.79\,\text{‰}$), `USGS63_C` ($-1.17\,\text{‰}$) (Caffeines, $49.48\,\text{\%C}$)
-    -   `BENZOIC_ACID_C` (`Benzoic Acid` / `ac benzoico`, $-28.80\,\text{‰}$, $68.85\,\text{\%C}$, lot-specific working standard)
-    -   `ACETANILIDE_C` (`Acetanilide_C`, $-29.53\,\text{‰}$, $71.09\,\text{\%C}$, lot-specific working standard)
+-   **Carbonates, Graphites & Sugars (with %C `mass_fraction`):**
+    -   `NBS19_C` (`NBS19`, +1.95 ‰, 12.00 %C)
+    -   `NBS18_C` (`NBS18`, -5.014 ‰, 12.00 %C)
+    -   `IAEA603_C` (`IAEA-603`, +2.46 ‰, 12.00 %C)
+    -   `IAEA_CH6` (`IAEA-CH-6`, Sucrose, -10.449 ‰, 42.10 %C)
+    -   `NIST8541` (USGS24 Graphite, -16.05 ‰, 100.0 %C)
+    -   `SRM1649A` (`1649a`, Urban Dust, -25.60 ‰ consensus, 17.68 ± 0.19 %C certified)
+-   **Organic & Amino Acid Standards (with %C `mass_fraction`):**
+    -   `IAEA600_C` (`IAEA-600_C`, Caffeine, -27.771 ‰, 49.48 %C)
+    -   `IAEA601_C` (`IAEA-601_C`, Benzoic acid, -28.81 ‰ IAEA information value, 68.85 %C)
+    -   `USGS40_C` (L-glutamic acid, -26.39 ‰, 40.82 %C)
+    -   `USGS41A_C` (`USGS41a_C`, L-glutamic acid enriched, +36.55 ‰, 40.82 %C)
+    -   `USGS61_C` (-35.05 ‰), `USGS62_C` (-14.79 ‰), `USGS63_C` (-1.17 ‰) (Caffeines, 49.48 %C)
+    -   `BENZOIC_ACID_C` (`Benzoic Acid` / `ac benzoico`, -28.80 ‰, 68.85 %C, lot-specific working standard)
+    -   `ACETANILIDE_C` (`Acetanilide_C`, -29.53 ‰, 71.09 %C, lot-specific working standard)
 
 ## The `ReferenceMaterial` Model
 
 Each `ReferenceMaterial` is defined with:
 -   `name`: The canonical identifier (e.g., `"USGS40_C"`).
 -   `d_true`: Certified delta value ($\text{‰}$).
--   `u_true`: Certified 1-$\sigma$ standard uncertainty ($\text{‰}$).
+-   `u_true`: Certified $1\sigma$ standard uncertainty ($\text{‰}$).
 -   `aliases`: List of alternative names recognized in raw sequence files.
 -   `target_column`: Associated isotope target column (`"d15n"`, `"d2h"`, `"d18o"`, `"d13c"`), allowing `get_standard()` to disambiguate dual-isotope standards that share aliases (such as `"USGS40"`, `"IAEA-600"`, `"VSMOW2"`, or `"Mar"`).
--   `mass_fraction`: Optional elemental weight percentage (e.g., $40.82$ for $40.82\,\text{\%C}$ in USGS40) used by `batch.calibrate_elemental_composition()`.
--   `u_mass_fraction`: Optional 1-$\sigma$ uncertainty on `mass_fraction`.
+-   `mass_fraction`: Optional elemental weight percentage (e.g., `40.82` for `40.82 %C` in USGS40) used by `batch.calibrate_elemental_composition()`.
+-   `u_mass_fraction`: Optional $1\sigma$ uncertainty on `mass_fraction`.
 
 ## Aliasing and Matching
 

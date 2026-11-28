@@ -81,9 +81,9 @@ generate_dual_isotope_html_report(
 
 ---
 
-### Recipe 2: Solid EA-IRMS ($\delta^{13}\text{C}$ & $\delta^{15}\text{N}$) with Blanks, Linearity, Elemental $\%C$/$\%N$, and Metadata
+### Recipe 2: Solid EA-IRMS ($\delta^{13}\text{C}$ & $\delta^{15}\text{N}$) with Blanks, Linearity, Elemental %C/%N, and Metadata
 
-This recipe processes solid organic or sediment samples analyzed by EA-IRMS. It applies mass-balance blank correction for tin capsules, corrects for peak-area linearity dependence, calibrates elemental mass fractions ($\text{\%C}$ and $\text{\%N}$), merges external field sample metadata, and exports dual $\text{C/N}$ atomic ratio reports.
+This recipe processes solid organic or sediment samples analyzed by EA-IRMS. It applies mass-balance blank correction for tin capsules, corrects for peak-area linearity dependence, calibrates elemental mass fractions (%C and %N), merges external field sample metadata, and exports dual $\text{C/N}$ atomic ratio reports.
 
 ```python
 import pandas as pd

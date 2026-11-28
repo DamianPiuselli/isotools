@@ -60,10 +60,10 @@ $$
 ### Stage 4 — Scale Normalization & Elemental Composition (`process`, `calibrate_elemental_composition`)
 
 *   Fits the chosen calibration strategy (`SinglePointOffset`, `TwoPointLinear`, or `MultiPointLinear`) to the cleaned `working_value` of the registered **Anchor** standards, normalizes all replicates to the international scale (`VSMOW-SLAP`, `VPDB`, `AIR-N2`), and propagates full-pipeline combined standard uncertainty via the **Kragten method**.
-*   For weighed solid EA-IRMS runs (`CARBON_13C`, `NITROGEN`), `batch.calibrate_elemental_composition()` uses peak areas and sample weights (`Amount`) against standards with known elemental mass fractions (`mass_fraction`) to compute %C (`weight_pct_C`) and %N (`weight_pct_N`). When combined in `generate_dual_isotope_html_report()`, mass and molar atomic C/N ratios are automatically calculated:
+*   For weighed solid EA-IRMS runs (`CARBON_13C`, `NITROGEN`), `batch.calibrate_elemental_composition()` uses peak areas and sample weights (`Amount`) against standards with known elemental mass fractions (`mass_fraction`) to compute %C (`weight_pct_C`, $w_{\text{C}}$) and %N (`weight_pct_N`, $w_{\text{N}}$). When combined in `generate_dual_isotope_html_report()`, mass and molar atomic C/N ratios are automatically calculated:
 
 $$
-\text{C/N}_{\text{atomic}} = \frac{\%C}{\%N} \times \frac{14.0067}{12.011}
+\text{C/N}_{\text{atomic}} = \frac{w_{\text{C}}}{w_{\text{N}}} \times \frac{14.0067}{12.011}
 $$
 
 ### Deterministic Execution
@@ -78,17 +78,17 @@ The diagnostic engine evaluates six distinct failure modes:
 
 1.  **Missing Sample Peak / Autosampler Drop Failure:** When an autosampler misfires or a capsule fails to drop into the combustion tube, the expected peak row is absent from the filtered dataset. `isotools` tracks row sequences through the ingestion reader and flags missing rows alongside the preceding sample identifier.
 2.  **Double Drop & Abnormal Response Factor Checks:**
-    -   *Weighed runs (Amount present):* Evaluates the response factor $R = \text{Area} / \text{Amount}$. If $R > 1.5 \times \text{median}(R)$ and immediately follows a missing peak row, it is flagged as a `Double Drop Suspected`. If not preceded by a missing peak, it is flagged as an `Abnormal Area/Amount Ratio`.
-    -   *Unweighed runs (Amount absent, e.g. liquid water):* In unweighed sequences, peak area reflects nominal injection volume. Injections with peak area $< 0.5 \times \text{median}(\text{Area})$ or $> 1.5 \times \text{median}(\text{Area})$ are flagged as `Abnormal Peak Area` (suspected double injection or syringe partial-clog).
+    -   *Weighed runs (Amount present):* Evaluates the response factor $R = \text{Area} / \text{Amount}$. If $R \gt 1.5 \times \text{median}(R)$ and immediately follows a missing peak row, it is flagged as a `Double Drop Suspected`. If not preceded by a missing peak, it is flagged as an `Abnormal Area/Amount Ratio`.
+    -   *Unweighed runs (Amount absent, e.g. liquid water):* In unweighed sequences, peak area reflects nominal injection volume. Injections with peak area $\lt 0.5 \times \text{median}(\text{Area})$ or $\gt 1.5 \times \text{median}(\text{Area})$ are flagged as `Abnormal Peak Area` (suspected double injection or syringe partial-clog).
 3.  **Range & Anchor Scale Extrapolation Checks:**
     -   *Absolute Range Check:* Replicates outside the physically expected natural abundance span configured in `SystemConfig.absolute_range` are flagged.
     -   *Scale Extrapolation Alert:* Following normalization (`process()`), any sample or control whose mean calibrated delta lies outside the anchor calibration span $[\min(\delta), \max(\delta)]$ is flagged with a `Scale Extrapolation` warning.
-4.  **Small-$N$ Replicate Repeatability & Flyer Pinpointing:** Samples exhibiting standard deviation $\text{SD} > 3 \times \sigma_{\text{method}}$ are flagged for operator review.
-5.  **Signal Amplitude Outliers:** Replicates whose major beam amplitude falls below $50\%$ or exceeds $200\%$ of the sequence median are flagged (`Amplitude Anomaly`).
+4.  **Small $N$ Replicate Repeatability & Flyer Pinpointing:** Samples exhibiting standard deviation $\text{SD} \gt 3 \times \sigma_{\text{method}}$ are flagged for operator review.
+5.  **Signal Amplitude Outliers:** Replicates whose major beam amplitude falls below 50% or exceeds 200% of the sequence median are flagged (`Amplitude Anomaly`).
 6.  **Single-Replicate Fallback Notice:** Samples with only one valid replicate ($n = 1$) cannot compute empirical SEM; `isotools` automatically assigns the instrument method precision ($\sigma_{\text{method}}$) and logs an informative notice.
 
-### Why Classical Outlier Tests Fail for Routine CF-IRMS ($n = 2\text{--}4$)
-Classical parametric outlier tests such as **Grubbs' test** or **Dixon's Q-test** estimate sample variance purely from the internal replicate spread ($s$) of a single sample group. In routine CF-IRMS analysis, samples are typically measured in duplicates or triplicates ($n = 2\text{--}4$). At $n = 3$ ($\text{df} = 1$), a single anomalous injection inflates the group standard deviation $s$ so severely that the test statistic $|x_i - \bar{x}| / s$ is mathematically bounded ($\le 1.155$), giving Grubbs' test near-zero statistical power unless the outlier is dozens of standard deviations away.
+### Why Classical Outlier Tests Fail for Routine CF-IRMS ($n = 2\text{–}4$)
+Classical parametric outlier tests such as **Grubbs' test** or **Dixon's Q-test** estimate sample variance purely from the internal replicate spread ($s$) of a single sample group. In routine CF-IRMS analysis, samples are typically measured in duplicates or triplicates ($n = 2\text{–}4$). At $n = 3$ ($\text{df} = 1$), a single anomalous injection inflates the group standard deviation $s$ so severely that the test statistic $|x_i - \bar{x}| / s$ is mathematically bounded ($\le 1.155$), giving Grubbs' test near-zero statistical power unless the outlier is dozens of standard deviations away.
 
 Instead, `isotools` uses the known long-term **instrumental method repeatability** ($\sigma_{\text{method}}$, configured in `SystemConfig.method_precision`) as an external reference scale:
 -   When a sample group standard deviation exceeds $3 \times \sigma_{\text{method}}$ with $n \ge 3$, `detect_outliers()` compares each replicate against the **group median** (which is robust against a single flyer for $n \ge 3$) and pinpoints suspected flyer rows directly in the alert reason (`Suspected flyer: Row X`).

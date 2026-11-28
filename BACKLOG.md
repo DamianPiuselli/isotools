@@ -19,11 +19,11 @@
 - [x] **Task 6: Metadata Integration**
     - Add ability to join external sample metadata (site info, coordinates) to the `Batch` via `Batch.join_metadata()`.
 - [x] **Task 7: Elemental Composition Models**
-    - Support elemental weight percent calibration (`calibrate_elemental_composition()` for $\text{\%C}$, $\text{\%N}$, and $\text{C/N}_{\text{atomic}}$).
+    - Support elemental weight percent calibration (`calibrate_elemental_composition()` for %C, %N, and $\text{C/N}_{\text{atomic}}$).
 - [x] **Task 8: Analytical Corrections (Blank & Linearity)**
     - Implement mass-balance blank correction (`apply_blank_correction`) and signal-intensity linearity evaluation/correction (`check_linearity`, `apply_linearity_correction`).
 - [x] **Task 9: Memory / Carryover Correction & Injection Filtering**
-    - Implement sample-to-sample memory correction (`apply_memory_correction`) and first-$k$ injection filtering (`exclude_first_injections`) for water isotope sequences.
+    - Implement sample-to-sample memory correction (`apply_memory_correction`) and first $k$ injection filtering (`exclude_first_injections`) for water isotope sequences.
 - [x] **Task 10: Long-term QA/QC Tracking**
     - Implement `QualityControlLog` (`isotools/qaqc_log.py`) to track and visualize control standards across multiple runs over time using Matplotlib and interactive Plotly Shewhart control charts.
 - [x] **Task 11: Interactive HTML Reports (Single & Dual Isotope)**

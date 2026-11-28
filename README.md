@@ -18,10 +18,10 @@
   Propagates sample repeatability, certified anchor uncertainties ($1\sigma$), and joint pre-calibration variance (`blank`, `linearity`, `drift`) into a full FIRMS-aligned percentage budget (`batch.uncertainty_budget`).
 
 - **Automated QA/QC & Trueness Diagnostics**  
-  Automated detection for missing sample peaks, autosampler double drops, peak-area anomalies, and small-$N$ replicate flyer pinpointing, alongside ISO 17025 $E_n$ scores and longitudinal Shewhart control charts (`QualityControlLog`).
+  Automated detection for missing sample peaks, autosampler double drops, peak-area anomalies, and small $N$ replicate flyer pinpointing, alongside ISO 17025 $E_n$ scores and longitudinal Shewhart control charts (`QualityControlLog`).
 
 - **Water Isotope & Elemental Models**  
-  Gröning memory carryover correction and first-$k$ injection filtering for water ($\delta^2\text{H}$, $\delta^{18}\text{O}$), plus elemental %C, %N, and atomic C/N calibration for solid EA-IRMS.
+  Gröning memory carryover correction and first $k$ injection filtering for water ($\delta^2\text{H}$, $\delta^{18}\text{O}$), plus elemental %C, %N, and atomic C/N calibration for solid EA-IRMS.
 
 - **Standards Registry & Metadata Integration**  
   Pre-loaded IAEA, USGS, and NIST standards database with case-insensitive alias matching and seamless external field metadata joining (`batch.join_metadata()`).
@@ -69,7 +69,7 @@ run.save_html_report("Water_18O_Report.html")
 
 For detailed information, see:
 
-1.  **[Concepts and Workflow](docs/concepts_and_workflow.md):** Understanding the `Batch` lifecycle, the canonical CF-IRMS order of operations, small-$N$ outlier philosophy, metadata integration, and `QualityControlLog` Shewhart charts.
+1.  **[Concepts and Workflow](docs/concepts_and_workflow.md):** Understanding the `Batch` lifecycle, the canonical CF-IRMS order of operations, small $N$ outlier philosophy, metadata integration, and `QualityControlLog` Shewhart charts.
 2.  **[Calibration and Uncertainty](docs/calibration_and_uncertainty.md):** Mathematical details of calibration strategies (`SinglePointOffset`, `TwoPointLinear`, `MultiPointLinear`), $\chi^2$ lack-of-fit diagnostics, full-pipeline Kragten propagation, and `batch.uncertainty_budget`.
 3.  **[Managing Standards](docs/managing_standards.md):** Built-in IAEA/USGS/NIST standards registry, elemental mass fractions, isotope disambiguation, and custom registration.
 4.  **[Workflow Recipes & API Reference](docs/recipes_and_api_reference.md):** Copy-pasteable workflow recipes (Dual-Isotope Water, Weighed Solid C/N with elemental `%C`/`%N`, Long-Term QA/QC) and comprehensive public API reference.

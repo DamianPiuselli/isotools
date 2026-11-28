@@ -41,7 +41,8 @@ When working in a team or as an individual agent, tasks are typically split into
     *   `isotools/qaqc_log.py`: Contains `QualityControlLog` for longitudinal laboratory QA/QC logging and Shewhart control chart generation.
 *   **Key Rules:**
     *   Ensure all calibration strategies implement `.propagate()` using Kragten propagation so `batch.uncertainty_budget` captures `pct_measurement`, `pct_anchors`, `pct_blank`, `pct_linearity`, and `pct_drift` variance contributions (with pre-calibration parameters perturbed jointly across anchors and samples).
-    *   Maintain strict checks for outlier flagging (missing sample peak, double drop response factor, unweighed peak-area anomaly, small-$N$ median-based replicate flyer pinpointing, scale extrapolation alerts, range, amplitude, and $n=1$ fallback).
+    *   Adhere strictly to the FIRMS Good Practice Guide and GUM (JCGM 100:2008) for uncertainty propagation: model fit adequacy or lack-of-fit diagnostics belong in `batch.alerts`, never as ad-hoc inflation terms inside `combined_uncertainty`.
+    *   Maintain strict checks for outlier flagging (missing sample peak, double drop response factor, unweighed peak-area anomaly, small $N$ median-based replicate flyer pinpointing, scale extrapolation alerts, range, amplitude, and $n=1$ fallback).
 
 ### D. Reporting & Visualization Specialist
 *   **Focus:** Exporting analysis summaries to Excel and generating interactive dashboards.
@@ -69,6 +70,8 @@ To ensure reports render seamlessly across Markdown editors (e.g., MarkText) and
     *   Place display math `$$` on its own dedicated line surrounded by blank lines above and below. Never inline `$$` on the same line as text or list items.
     *   Use `\text{...}` instead of `\mathrm{...}` for non-ASCII units and labels (e.g., `\text{‰}`, `\text{V s}`, `\text{sample}`). `\mathrm{}` panics in KaTeX on non-ASCII symbols (`‰`, `°`, `\mu`).
     *   Keep subscripts ASCII-clean (`\delta_{\text{sample}}` or `\delta^{13}\text{C}`).
+    *   **GitHub GFM MathJax Compatibility:** Write `\bar\delta_` / `\bar A_` instead of `\bar{\delta}_` / `\bar{A}_` inside inline math (avoids `}_` triggering Markdown italics), avoid `\%` or `\,` inside math (GFM strips backslashes before punctuation), avoid punctuation (`-`, `/`) directly touching `$`, avoid `($...)$)`, and use `\lt`/`\gt` instead of `<`/`>`.
+    *   **GitHub Rendering Verification:** After editing repository documentation containing math, verify zero unrendered `$` or mangled `<math-renderer>` expressions via `https://api.github.com/markdown` (`mode="gfm"`).
 *   **Symbol & Unit Formatting:**
     *   Do not use raw Unicode middle dots `·` (`U+00B7`) inside math delimiters (`$ ... $`), as they trigger `\cdotp` font fallback artifacts in KaTeX. Use standard spaces `\text{V s}` for units or `\times` for multiplication (`3 \times \sigma`).
 *   **Markdown-to-HTML Compilation & Asset Embedding:**
