@@ -24,7 +24,8 @@ When working in a team or as an individual agent, tasks are typically split into
 ### B. Calibration & Mathematical Strategy Engineer
 *   **Focus:** Implementing pre-calibration corrections and calibration models to normalize raw machine delta values to international standards scales.
 *   **Core Files:**
-    *   `isotools/core.py`: Enforces the canonical CF-IRMS order of operations (`0. Exclusions & First-k Injection Filter -> 0b. Memory Correction -> 1. Blank Correction -> 2. Linearity Correction -> 3. Drift Correction -> 4. Scale Normalization & Elemental Composition`) via `Batch._recompute_working_values()`. Also manages `Batch.join_metadata()`.
+    *   `isotools/core.py`: Enforces the canonical CF-IRMS order of operations (`0. Exclusions & First-k Injection Filter -> 0b. Memory Correction -> 1. Blank Correction -> 2. Linearity Correction -> 3. Drift Correction -> 4. Scale Normalization & Elemental Composition`) via `Batch._recompute_working_values()`. Also manages `Batch.join_metadata()` and per-batch `custom_standards`.
+    *   `isotools/elemental.py`: Implements elemental `%C`/`%N` response-factor calibration and summary merging.
     *   `isotools/strategies/normalization.py`: Contains `TwoPointLinear`, `MultiPointLinear`, and `SinglePointOffset`.
 *   **Key Rules:**
     *   Any new calibration strategy must subclass `CalibrationStrategy` from `isotools/strategies/abstract.py`.
@@ -45,8 +46,10 @@ When working in a team or as an individual agent, tasks are typically split into
 ### D. Reporting & Visualization Specialist
 *   **Focus:** Exporting analysis summaries to Excel and generating interactive dashboards.
 *   **Core Files:**
-    *   `isotools/reporting/html.py`: Handles Plotly graph creation and Jinja2 HTML rendering (`generate_html_report` and `generate_dual_isotope_html_report`, including $d\text{-excess}$ and $\text{C/N}_{\text{atomic}}$). Supports `offline=True` for self-contained Plotly JS embedding.
-    *   `isotools/reporting/excel.py`: Handles multi-sheet Excel export (`export_batch_to_excel` with `Results`, `QAQC`, `Uncertainty_Budget`, and `Parameters` sheets).
+    *   `isotools/reporting/html.py`: Handles Plotly graph creation and Jinja2 HTML rendering (`generate_html_report` and `generate_dual_isotope_html_report`, including $d\text{-excess}$ and $\text{C/N}_{\text{atomic}}$). Supports `offline=True` for self-contained Plotly JS embedding and configurable `lab_name` / `logo_path`.
+    *   `isotools/reporting/excel.py`: Handles multi-sheet Excel export (`export_batch_to_excel` with `Results`, `QAQC`, `Uncertainty_Budget`, `Alerts`, `Replicates`, and `Parameters` sheets, unrounded by default via `round_decimals=None`).
+    *   `isotools/diagnostics.py`: Automated CF-IRMS outlier, amplitude/area anomaly, extrapolation, and repeatability alert checks (`Batch.detect_outliers()`).
+    *   `isotools/plotting.py`: Matplotlib diagnostic plotting helpers (`Batch.plot_drift()` and `Batch.plot_calibration()`).
     *   `isotools/core.py`: Contains the `Batch` class with `.save_report()`, `.save_html_report()`, `.get_report(round_decimals=None)`, and `.get_qaqc(round_decimals=None)` endpoints.
 *   **Key Rules:**
     *   Keep HTML reports fully standalone (embed Plotly graphs using non-binary HTML injection).

@@ -3,9 +3,9 @@ Synthetic Data Generator for Water Isotope Dual Analysis Example (2H & 18O)
 
 Generates an Excel workbook 'synthetic_water_sequence.xlsx' mimicking raw Isodat EA-IRMS exports.
 Features:
-- Systematic instrumental linear drift across the sequence (+0.04 ‰/row for 2H, +0.008 ‰/row for 18O)
+- Systematic instrumental linear drift across the sequence (+0.045 ‰/row for 2H, +0.008 ‰/row for 18O)
 - Periodically spaced drift monitor standards ('Buenos Aires_H' / 'Buenos Aires_O')
-- Calibration anchors ('Mar', 'Buenos Aires', 'Mendoza', 'Antartida')
+- Calibration anchors ('Mar', 'Buenos Aires', 'Mendoza', 'Antartida') aligned with isotools.standards
 - Environmental water sample replicates ('River_Water_01..04', 'Rain_Water_01..04')
 - Injected bad data anomalies to trigger isotools QA/QC warning logs:
   1. Row 16: High-variance delta outlier in 18O (integration/contamination artifact)
@@ -20,17 +20,17 @@ import pandas as pd
 def generate_synthetic_data(output_path: str = "synthetic_water_sequence.xlsx"):  # pylint: disable=too-many-locals
     np.random.seed(42)  # For reproducible synthetic data
 
-    # 1. Define sequence sample layout
+    # 1. Define sequence sample layout (anchor true values match isotools.standards)
     sequence = [
         # Initial Anchors & Drift Monitors
-        ("Mar_H", "Mar_O", 0.0, 0.0),
-        ("Mar_H", "Mar_O", 0.0, 0.0),
-        ("Buenos Aires_H", "Buenos Aires_O", -38.5, -6.0),  # Monitor 1
-        ("Buenos Aires_H", "Buenos Aires_O", -38.5, -6.0),  # Monitor 2
-        ("Mendoza_H", "Mendoza_O", -72.0, -11.4),
-        ("Mendoza_H", "Mendoza_O", -72.0, -11.4),
-        ("Antartida_H", "Antartida_O", -94.0, -12.5),
-        ("Antartida_H", "Antartida_O", -94.0, -12.5),
+        ("Mar_H", "Mar_O", -0.49, -0.027),
+        ("Mar_H", "Mar_O", -0.49, -0.027),
+        ("Buenos Aires_H", "Buenos Aires_O", -36.92, -5.442),  # Monitor 1
+        ("Buenos Aires_H", "Buenos Aires_O", -36.92, -5.442),  # Monitor 2
+        ("Mendoza_H", "Mendoza_O", -72.07, -11.362),
+        ("Mendoza_H", "Mendoza_O", -72.07, -11.362),
+        ("Antartida_H", "Antartida_O", -94.89, -12.78),
+        ("Antartida_H", "Antartida_O", -94.89, -12.78),
         # Environmental Unknown Samples (Batch 1)
         ("River_Water_01", "River_Water_01", -45.0, -6.8),
         ("River_Water_01", "River_Water_01", -45.2, -6.9),
@@ -41,8 +41,8 @@ def generate_synthetic_data(output_path: str = "synthetic_water_sequence.xlsx"):
         ("Rain_Water_02", "Rain_Water_02", -28.0, -4.5),
         ("Rain_Water_02", "Rain_Water_02", -27.8, -4.4),  # Row 16
         # Mid-sequence Anchor check & Drift Monitors
-        ("Buenos Aires_H", "Buenos Aires_O", -38.5, -6.0),  # Monitor 3
-        ("Buenos Aires_H", "Buenos Aires_O", -38.5, -6.0),  # Monitor 4
+        ("Buenos Aires_H", "Buenos Aires_O", -36.92, -5.442),  # Monitor 3
+        ("Buenos Aires_H", "Buenos Aires_O", -36.92, -5.442),  # Monitor 4
         # Environmental Unknown Samples (Batch 2)
         ("River_Water_03", "River_Water_03", -65.4, -9.2),
         ("River_Water_03", "River_Water_03", -65.1, -9.3),
@@ -53,14 +53,14 @@ def generate_synthetic_data(output_path: str = "synthetic_water_sequence.xlsx"):
         ("Rain_Water_04", "Rain_Water_04", -32.5, -5.1),
         ("Rain_Water_04", "Rain_Water_04", -32.1, -5.0),
         # Final Anchor & Drift Monitor Verification
-        ("Buenos Aires_H", "Buenos Aires_O", -38.5, -6.0),  # Monitor 5
-        ("Buenos Aires_H", "Buenos Aires_O", -38.5, -6.0),  # Monitor 6
-        ("Mar_H", "Mar_O", 0.0, 0.0),
-        ("Mar_H", "Mar_O", 0.0, 0.0),
-        ("Mendoza_H", "Mendoza_O", -72.0, -11.4),
-        ("Mendoza_H", "Mendoza_O", -72.0, -11.4),
-        ("Antartida_H", "Antartida_O", -94.0, -12.5),
-        ("Antartida_H", "Antartida_O", -94.0, -12.5),
+        ("Buenos Aires_H", "Buenos Aires_O", -36.92, -5.442),  # Monitor 5
+        ("Buenos Aires_H", "Buenos Aires_O", -36.92, -5.442),  # Monitor 6
+        ("Mar_H", "Mar_O", -0.49, -0.027),
+        ("Mar_H", "Mar_O", -0.49, -0.027),  # Row 30
+        ("Mendoza_H", "Mendoza_O", -72.07, -11.362),
+        ("Mendoza_H", "Mendoza_O", -72.07, -11.362),
+        ("Antartida_H", "Antartida_O", -94.89, -12.78),
+        ("Antartida_H", "Antartida_O", -94.89, -12.78),
     ]
 
     rows_h = []
@@ -101,7 +101,7 @@ def generate_synthetic_data(output_path: str = "synthetic_water_sequence.xlsx"):
         if idx == 22:
             amp_2 = 80  # Far below normal 2800 mV
 
-        # Anomaly 3: Row 30 (Mendoza_H) in 2H - Double Drop / Area Response Factor Anomaly
+        # Anomaly 3: Row 30 (Mar_H) in 2H - Double Drop / Area Response Factor Anomaly
         if idx == 30:
             area_2 = round(area_2 * 2.4, 3)  # 2.4x expected area
 

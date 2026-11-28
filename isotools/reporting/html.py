@@ -16,29 +16,40 @@ from plotly.offline import get_plotlyjs
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 
-def _get_logo_base64() -> Optional[str]:
-    """Loads and encodes the LIH laboratory logo as a base64 Data URI."""
-    logo_path = os.path.join(os.path.dirname(__file__), "assets", "isologo_lih.jpg")
-    if not os.path.exists(logo_path):
+def _get_logo_base64(logo_path: Optional[str] = None) -> Optional[str]:
+    """Loads and encodes a custom laboratory logo as a base64 Data URI."""
+    if not logo_path or not os.path.exists(logo_path):
         return None
     try:
         img = Image.open(logo_path)
+        fmt = (img.format or "JPEG").upper()
         img.thumbnail((350, 140))
         buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=92)
+        if fmt == "PNG":
+            img.save(buf, format="PNG")
+            mime = "image/png"
+        else:
+            if img.mode in ("RGBA", "P"):
+                img = img.convert("RGB")
+            img.save(buf, format="JPEG", quality=92)
+            mime = "image/jpeg"
         b64_str = base64.b64encode(buf.getvalue()).decode("utf-8")
-        return f"data:image/jpeg;base64,{b64_str}"
+        return f"data:{mime};base64,{b64_str}"
     except OSError:
         try:
             with open(logo_path, "rb") as f:
                 b64_str = base64.b64encode(f.read()).decode("utf-8")
-            return f"data:image/jpeg;base64,{b64_str}"
+            ext = os.path.splitext(logo_path)[1].lower()
+            mime = "image/png" if ext == ".png" else "image/jpeg"
+            return f"data:{mime};base64,{b64_str}"
         except OSError:
             return None
 
 
 def _get_working_y_label(batch) -> str:
     """Returns a descriptive y-axis label reflecting active pre-calibration corrections."""
+    if hasattr(batch, "get_working_value_label"):
+        return batch.get_working_value_label()
     active = []
     if getattr(batch, "memory_correction_applied", False):
         active.append("Memory")
@@ -430,8 +441,8 @@ def _create_linearity_plot(batch) -> str:  # pylint: disable=too-many-locals,too
     substance = getattr(batch, "linearity_substance_used", None)
     if is_direct and (not substance or substance == "Manual Input"):
         blank_mask = (
-            batch._is_blank_mask(valid_data)  # pylint: disable=protected-access
-            if hasattr(batch, "_is_blank_mask")
+            batch.is_blank_mask(valid_data)
+            if hasattr(batch, "is_blank_mask")
             else pd.Series(False, index=valid_data.index)
         )
         sub_data = valid_data[~blank_mask]
@@ -595,7 +606,13 @@ def _format_qaqc_table_html(batch, include_units: bool = False) -> Optional[str]
     return df_qc.to_html(classes="table", border=0, index=False)
 
 
-def generate_html_report(batch, filepath: str, offline: bool = False):
+def generate_html_report(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    batch,
+    filepath: str,
+    offline: bool = False,
+    lab_name: Optional[str] = None,
+    logo_path: Optional[str] = None,
+):
     """
     Renders the Batch data into a standalone HTML report.
     """
@@ -634,7 +651,8 @@ def generate_html_report(batch, filepath: str, offline: bool = False):
         **_extract_iso_info(batch),
         "plotly_js_inline": inline_plotly,
         "is_processed": batch.summary is not None,
-        "logo_b64": _get_logo_base64(),
+        "lab_name": lab_name,
+        "logo_b64": _get_logo_base64(logo_path),
         "processing_date": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "drift_monitors_set": len(batch.drift_monitors) > 0,
@@ -733,31 +751,20 @@ def _create_dual_isotope_plot(batch1, batch2) -> str:  # pylint: disable=too-man
         x_line = [float(min_x), float(max_x)]
         y_gmwl = [float(8.0 * x + 10.0) for x in x_line]
 
-        fig.add_trace(
-            go.Scatter(
-                x=x_line,
-                y=y_gmwl,
-                mode="lines",
-                name="GMWL (y = 8x + 10)",
-                line=dict(color="black", dash="dash", width=2),
-                hoverinfo="skip",
-            )
-        )
+        fig.add_trace(go.Scatter(
+            x=x_line, y=y_gmwl, mode="lines", name="GMWL (y = 8x + 10)",
+            line=dict(color="black", dash="dash", width=2), hoverinfo="skip",
+        ))
 
         if len(x_vals) >= 3 and len(set(x_vals)) > 1:
             try:
                 slope, intercept, _, _, _ = sp_stats.linregress(x_vals, y_vals)
                 y_lmwl = [float(slope * x + intercept) for x in x_line]
-                fig.add_trace(
-                    go.Scatter(
-                        x=x_line,
-                        y=y_lmwl,
-                        mode="lines",
-                        name=f"LMWL (OLS: y = {slope:.2f}x + {intercept:.2f})",
-                        line=dict(color="#10b981", width=2),
-                        hoverinfo="skip",
-                    )
-                )
+                fig.add_trace(go.Scatter(
+                    x=x_line, y=y_lmwl, mode="lines",
+                    name=f"LMWL (OLS: y = {slope:.2f}x + {intercept:.2f})",
+                    line=dict(color="#10b981", width=2), hoverinfo="skip",
+                ))
             except ValueError:
                 pass
 
@@ -784,16 +791,13 @@ def _create_dual_isotope_plot(batch1, batch2) -> str:  # pylint: disable=too-man
     )
 
     return pio.to_html(
-        fig,
-        config={"responsive": True},
-        full_html=False,
-        include_plotlyjs=False,
-        post_script=None,
+        fig, config={"responsive": True}, full_html=False, include_plotlyjs=False, post_script=None
     )
 
 
 def _extract_iso_info(batch) -> dict:
     """Extracts batch lineage metadata dictionary for dual-isotope template rendering."""
+    lin_applied = getattr(batch, "linearity_correction_applied", False)
     return {
         "system_name": batch.config.name,
         "scale_name": getattr(batch.config, "scale", ""),
@@ -801,34 +805,22 @@ def _extract_iso_info(batch) -> dict:
         "filepath": batch.filepath,
         "acquisition_date": batch.acquisition_date,
         "target_column": batch.config.target_column,
-        "strategy_name": (
-            batch.strategy.__class__.__name__ if batch.strategy else "Not Processed"
-        ),
+        "strategy_name": batch.strategy.__class__.__name__ if batch.strategy else "Not Processed",
         "anchors": ", ".join(batch.anchors.keys()) if batch.anchors else "None",
         "controls": ", ".join(batch.controls.keys()) if batch.controls else "None",
-        "drift_monitors": (
-            ", ".join(batch.drift_monitors.keys()) if batch.drift_monitors else "None"
-        ),
-        "excluded_rows": (
-            ", ".join(map(str, batch.excluded_rows_list))
-            if batch.excluded_rows_list
-            else "None"
-        ),
+        "drift_monitors": ", ".join(batch.drift_monitors.keys()) if batch.drift_monitors else "None",
+        "excluded_rows": ", ".join(map(str, batch.excluded_rows_list)) if batch.excluded_rows_list else "None",
         "memory_correction_applied": getattr(batch, "memory_correction_applied", False),
         "memory_info": getattr(batch, "memory_info", None),
         "blank_correction_applied": batch.blank_correction_applied,
         "blank_info": batch.blank_info,
         "drift_correction_applied": batch.drift_correction_applied,
-        "drift_monitor_used": (
-            batch.drift_monitor_used if batch.drift_correction_applied else "None"
-        ),
+        "drift_monitor_used": batch.drift_monitor_used if batch.drift_correction_applied else "None",
         "drift_slope": getattr(batch, "drift_slope", None),
         "drift_ci95": getattr(batch, "drift_ci95", None),
         "drift_p_value": getattr(batch, "drift_p_value", None),
         "drift_r2": getattr(batch, "drift_r2", None),
-        "linearity_correction_applied": getattr(
-            batch, "linearity_correction_applied", False
-        ),
+        "linearity_correction_applied": lin_applied,
         "linearity_slope": getattr(batch, "linearity_slope", None),
         "linearity_ci95": getattr(batch, "linearity_ci95", None),
         "linearity_p_value": getattr(batch, "linearity_p_value", None),
@@ -836,12 +828,8 @@ def _extract_iso_info(batch) -> dict:
         "linearity_substance_used": getattr(batch, "linearity_substance_used", "None"),
         "linearity_area_ref": getattr(batch, "linearity_area_ref", None),
         "linearity_is_direct": getattr(batch, "linearity_is_direct", False),
-        "linearity_source": getattr(
-            batch, "linearity_source", "Inferred from Run Replicates"
-        ),
-        "elemental_calibration_applied": getattr(
-            batch, "elemental_calibration_applied", False
-        ),
+        "linearity_source": getattr(batch, "linearity_source", "Inferred from Run Replicates"),
+        "elemental_calibration_applied": getattr(batch, "elemental_calibration_applied", False),
         "elemental_info": getattr(batch, "elemental_info", None),
         "use_method_precision": getattr(batch, "use_method_precision", False),
         "method_precision": batch.config.method_precision,
@@ -933,12 +921,14 @@ def _build_dual_results_table_html(batch1, batch2, t1: str, t2: str) -> str:
     return merged_df.to_html(classes="table", border=0, index=False)
 
 
-def generate_dual_isotope_html_report(
+def generate_dual_isotope_html_report(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     batch1,
     batch2,
     filepath: str,
     title: str = "Dual Isotope Analytical Report",
     offline: bool = False,
+    lab_name: Optional[str] = None,
+    logo_path: Optional[str] = None,
 ):
     """
     Renders two processed Batch objects into a unified ISO 17025 Dual Isotope HTML report.
@@ -971,7 +961,8 @@ def generate_dual_isotope_html_report(
         "plotly_js_inline": inline_plotly,
         "is_processed": is_processed,
         "is_water_dual": is_water_dual,
-        "logo_b64": _get_logo_base64(),
+        "lab_name": lab_name,
+        "logo_b64": _get_logo_base64(logo_path),
         "title": title,
         "filename": f"{batch1.filename} / {batch2.filename}",
         "acquisition_date": batch1.acquisition_date,

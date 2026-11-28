@@ -4,6 +4,7 @@ Long-term laboratory QA/QC tracking and Shewhart control chart generation.
 
 import html
 import os
+import warnings
 from datetime import datetime
 from typing import Optional
 import matplotlib.pyplot as plt
@@ -11,6 +12,7 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import plotly.io as pio
+from plotly.offline import get_plotlyjs
 
 
 class QualityControlLog:
@@ -53,13 +55,25 @@ class QualityControlLog:
             return pd.DataFrame(columns=self.COLUMNS)
         return pd.read_csv(self.filepath)
 
-    def record_batch(self, batch) -> pd.DataFrame:
+    @staticmethod
+    def _batch_row_key(row: pd.Series) -> tuple:
+        """Builds a deduplication key for a QC log row."""
+        return (
+            str(row.get("filename", "")).strip(),
+            str(row.get("acquisition_date", "")).strip(),
+            str(row.get("target_column", "")).strip().lower(),
+            str(row.get("standard_name", "")).strip().lower(),
+        )
+
+    def record_batch(self, batch, allow_duplicates: bool = False) -> pd.DataFrame:
         """
         Extracts control standard performance and batch calibration metadata from a
         processed Batch object and appends them to the persistent CSV log.
 
         Args:
             batch: A processed Batch instance with control standards.
+            allow_duplicates: If False (default), skips entries matching an existing
+                (filename, acquisition_date, target_column, standard_name) key.
 
         Returns:
             DataFrame of newly appended rows.
@@ -129,8 +143,41 @@ class QualityControlLog:
         if parent_dir and not os.path.exists(parent_dir):
             os.makedirs(parent_dir, exist_ok=True)
 
-        write_header = not os.path.exists(self.filepath)
-        new_df.to_csv(self.filepath, mode="a", header=write_header, index=False)
+        if os.path.exists(self.filepath) and os.path.getsize(self.filepath) > 0:
+            existing_df = self.load()
+            if not allow_duplicates and not existing_df.empty:
+                existing_keys = {
+                    self._batch_row_key(r) for _, r in existing_df.iterrows()
+                }
+                keep_mask = [
+                    self._batch_row_key(r) not in existing_keys
+                    for _, r in new_df.iterrows()
+                ]
+                skipped = len(new_df) - sum(keep_mask)
+                if skipped:
+                    warnings.warn(
+                        f"Skipped {skipped} duplicate QA/QC log row(s) already recorded for "
+                        f"'{batch.filename}' ({batch.acquisition_date})."
+                    )
+                new_df = new_df.loc[keep_mask].reset_index(drop=True)
+                if new_df.empty:
+                    return new_df
+
+            if list(existing_df.columns) != self.COLUMNS:
+                unified_cols = list(self.COLUMNS) + [
+                    c for c in existing_df.columns if c not in self.COLUMNS
+                ]
+                combined = pd.concat(
+                    [existing_df.reindex(columns=unified_cols), new_df.reindex(columns=unified_cols)],
+                    ignore_index=True,
+                )
+                combined.to_csv(self.filepath, mode="w", header=True, index=False)
+                return new_df
+
+            new_df.to_csv(self.filepath, mode="a", header=False, index=False)
+            return new_df
+
+        new_df.to_csv(self.filepath, mode="w", header=True, index=False)
         return new_df
 
     def get_control_history(
@@ -138,7 +185,7 @@ class QualityControlLog:
     ) -> pd.DataFrame:
         """
         Returns the historical QA/QC log entries matching `standard_name`
-        (and optionally `target_column`).
+        (and optionally `target_column`), sorted chronologically by acquisition_date.
         """
         df = self.load()
         if df.empty:
@@ -153,7 +200,23 @@ class QualityControlLog:
                 df["target_column"].astype(str).str.strip().str.lower()
                 == target_column.strip().lower()
             )
-        return df[mask].reset_index(drop=True)
+        hist = df[mask].copy()
+        if hist.empty:
+            return hist.reset_index(drop=True)
+
+        acq_dt = pd.to_datetime(hist["acquisition_date"], errors="coerce")
+        ts_dt = (
+            pd.to_datetime(hist["timestamp"], errors="coerce")
+            if "timestamp" in hist.columns
+            else pd.Series(pd.NaT, index=hist.index)
+        )
+        hist["_sort_dt"] = acq_dt.fillna(ts_dt)
+        hist = hist.sort_values(
+            by=["_sort_dt", "timestamp"] if "timestamp" in hist.columns else ["_sort_dt"],
+            kind="mergesort",
+            na_position="last",
+        ).drop(columns=["_sort_dt"])
+        return hist.reset_index(drop=True)
 
     def plot_shewhart(
         self,
@@ -323,7 +386,14 @@ class QualityControlLog:
         )
 
         plot_div = pio.to_html(
-            fig, full_html=False, include_plotlyjs=True if offline else "cdn"
+            fig,
+            full_html=False,
+            include_plotlyjs=False if offline else "cdn",
+        )
+        plotly_script = (
+            f'<script>{get_plotlyjs().replace("</", "<\\/")}</script>'
+            if offline
+            else ""
         )
         table_html = hist.to_html(classes="table", border=0, index=False)
         safe_std = html.escape(str(standard_name))
@@ -335,6 +405,7 @@ class QualityControlLog:
 <head>
     <meta charset="UTF-8">
     <title>Shewhart Control Chart - {safe_std}</title>
+    {plotly_script}
     <style>
         body {{ font-family: system-ui, -apple-system, sans-serif; margin: 2rem; color: #1e293b; }}
         h1, h2 {{ color: #0f172a; }}

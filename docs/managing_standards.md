@@ -94,3 +94,15 @@ register_standard(my_std)
 ```
 
 Once registered, `"Lab-Soil-1"` (and its aliases `"soil1"`, `"inhouse_soil"`) can be passed directly to `batch.set_anchors()`, `batch.set_controls()`, or `batch.set_drift_monitors()`.
+
+### Batch-Local Custom Standards (`custom_standards`)
+
+To keep project-specific or temporary reference materials isolated without modifying the global registry (`DEFAULT_STANDARDS`), pass them directly when initializing a `Batch`:
+
+```python
+from isotools import Batch, NITROGEN
+
+batch = Batch("sequence.xls", config=NITROGEN, custom_standards=[my_std])
+```
+
+Batch-local `custom_standards` take precedence over global `DEFAULT_STANDARDS` when resolving anchors, controls, drift monitors, or substance names within that `Batch` instance.

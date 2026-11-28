@@ -241,3 +241,63 @@ def test_dual_isotope_unprocessed_and_cn_metadata(mock_reader_cls, tmp_path):
     assert "Site_d13c" not in dual_html
     assert "Site_d15n" not in dual_html
     assert "<th>Site</th>" in dual_html
+
+
+@patch("isotools.core.IsodatReader")
+def test_html_report_configurable_lab_branding(mock_reader_cls, tmp_path):
+    """Verify default HTML omits hardcoded branding and custom lab_name/logo_path render."""
+    df = pd.DataFrame({
+        "row": [1, 2, 3, 4],
+        "sample_name": ["USGS32", "USGS34", "SampleA", "SampleA"],
+        "peak_nr": [2, 2, 2, 2],
+        "d15n": [180.0, -1.8, 10.0, 10.2],
+        "amp_28": [1500.0, 1500.0, 1500.0, 1500.0],
+    })
+    mock_reader_cls.return_value.read.return_value = df
+
+    batch = Batch("brand.xls", config=NITROGEN)
+    batch.set_anchors(["USGS32", "USGS34"])
+    batch.process(TwoPointLinear())
+
+    default_html_path = tmp_path / "default_brand.html"
+    batch.save_html_report(str(default_html_path))
+    default_html = default_html_path.read_text(encoding="utf-8")
+    assert "Laboratorio de Isotopía Hidrológica" not in default_html
+    assert "isologo_lih" not in default_html
+
+    logo_file = tmp_path / "custom_logo.png"
+    logo_file.write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+
+    branded_html_path = tmp_path / "branded.html"
+    batch.save_html_report(
+        str(branded_html_path),
+        lab_name="Custom Isotope Lab",
+        logo_path=str(logo_file),
+    )
+    branded_html = branded_html_path.read_text(encoding="utf-8")
+    assert "Custom Isotope Lab" in branded_html
+    assert "data:image/png;base64," in branded_html
+
+    df_c = pd.DataFrame({
+        "row": [1, 2, 3, 4],
+        "sample_name": ["USGS40", "USGS41a", "SampleA", "SampleA"],
+        "peak_nr": [2, 2, 2, 2],
+        "d13c": [-26.3, 36.5, -20.0, -20.2],
+        "amp_44": [1500.0, 1500.0, 1500.0, 1500.0],
+    })
+    mock_reader_cls.return_value.read.return_value = df_c
+    batch_c = Batch("brand_c.xls", config=CARBON_13C)
+    batch_c.set_anchors(["USGS40", "USGS41a"])
+    batch_c.process(TwoPointLinear())
+
+    dual_branded_path = tmp_path / "dual_branded.html"
+    generate_dual_isotope_html_report(
+        batch_c,
+        batch,
+        str(dual_branded_path),
+        lab_name="Dual Custom Lab",
+        logo_path=str(logo_file),
+    )
+    dual_branded_html = dual_branded_path.read_text(encoding="utf-8")
+    assert "Dual Custom Lab" in dual_branded_html
+    assert "data:image/png;base64," in dual_branded_html

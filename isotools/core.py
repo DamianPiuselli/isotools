@@ -11,18 +11,19 @@ from typing import Callable, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
-import seaborn as sns
 from scipy import stats as sp_stats
 
 from .config import SystemConfig
-from .utils.readers import IsodatReader
-from .utils.kragten import propagate_kragten
+from .diagnostics import detect_batch_outliers
+from .elemental import attach_elemental_to_summary, execute_elemental_calibration
 from .models import ReferenceMaterial
+from .plotting import plot_batch_calibration, plot_batch_drift
+from .reporting.excel import export_batch_to_excel
+from .reporting.html import generate_html_report
 from .standards import get_standard
 from .strategies.abstract import CalibrationStrategy
-from .reporting.html import generate_html_report
-from .reporting.excel import export_batch_to_excel
+from .utils.kragten import propagate_kragten
+from .utils.readers import IsodatReader
 
 
 class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-methods
@@ -37,7 +38,11 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
     """
 
     def __init__(  # pylint: disable=too-many-statements
-        self, filepath: str, config: SystemConfig, sheet_name: int | str = 0
+        self,
+        filepath: str,
+        config: SystemConfig,
+        sheet_name: int | str = 0,
+        custom_standards: Optional[List[ReferenceMaterial]] = None,
     ):
         """
         Initializes a new Batch from an Isodat file.
@@ -46,9 +51,12 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             filepath: Path to the .xls or .xlsx Isodat file.
             config: SystemConfig defining the isotope system.
             sheet_name: Name or index of the Excel sheet to read.
+            custom_standards: Optional batch-local ReferenceMaterial list checked
+                before the global standards registry without mutating globals.
         """
         self.config = config
         self.filepath = filepath
+        self.custom_standards: List[ReferenceMaterial] = list(custom_standards or [])
 
         # 1. Load the Raw Data (Replicates Table)
         reader = IsodatReader(config)
@@ -190,78 +198,12 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         """Returns a table of flagged outliers and problematic data."""
         return self._alerts
 
-    def _check_extrapolation_alerts(self, valid: pd.DataFrame, norm_col: str) -> List[Dict]:
-        """Checks if normalized unknown samples fall outside the calibrated true span of anchors."""
-        extrap_alerts = []
-        if len(self.anchors) < 2 or norm_col not in valid.columns:
-            return extrap_alerts
+    @property
+    def missing_sample_rows_info(self) -> Dict[int, str]:
+        """Returns a mapping of missing sample row IDs to sample identifiers."""
+        return dict(self._missing_sample_rows_info)
 
-        anchor_trues = [std.d_true for std in self.anchors.values()]
-        a_min, a_max = min(anchor_trues), max(anchor_trues)
-
-        for _, row in valid.iterrows():
-            sname = row["sample_name"]
-            if self.get_canonical_name(sname, self.anchors):
-                continue
-            val = row[norm_col]
-            if pd.notna(val) and (val < a_min or val > a_max):
-                extrap_alerts.append(
-                    {
-                        "row": row.get("row", -1),
-                        "sample_name": sname,
-                        "reason": (
-                            f"Scale Extrapolation: Normalized value ({val:.2f} ‰) is outside "
-                            f"the calibrated anchor span [{a_min:.2f}, {a_max:.2f}] ‰."
-                        ),
-                    }
-                )
-        return extrap_alerts
-
-    @staticmethod
-    def _check_area_anomaly_alerts(
-        valid: pd.DataFrame, area_col: str, missing_rows_list: List[int]
-    ) -> List[Dict]:
-        """Checks for abnormal peak area (>1.5x or <0.5x run median) when sample weight is absent."""
-        area_alerts = []
-        area_valid = valid[valid[area_col].notna()].copy()
-        if area_valid.empty:
-            return area_alerts
-        median_area = area_valid[area_col].median()
-        if median_area <= 0:
-            return area_alerts
-        bad_area = area_valid[
-            (area_valid[area_col] < 0.5 * median_area)
-            | (area_valid[area_col] > 1.5 * median_area)
-        ]
-        for _, row in bad_area.iterrows():
-            r_num = row.get("row", -1)
-            area_val = row[area_col]
-            if area_val > 1.5 * median_area:
-                if r_num - 1 in missing_rows_list or r_num - 2 in missing_rows_list:
-                    reason = (
-                        f"Double Drop Suspected: Unusually high peak area "
-                        f"({area_val:.1f} vs median {median_area:.1f}) following missing sample peak."
-                    )
-                else:
-                    reason = (
-                        f"Abnormal Peak Area: Area ({area_val:.1f}) > "
-                        f"1.5x run median ({median_area:.1f}). Suspected double drop or injection anomaly."
-                    )
-            else:
-                reason = (
-                    f"Abnormal Peak Area: Area ({area_val:.1f}) < "
-                    f"0.5x run median ({median_area:.1f}). Suspected partial injection or signal loss."
-                )
-            area_alerts.append(
-                {
-                    "row": r_num,
-                    "sample_name": row["sample_name"],
-                    "reason": reason,
-                }
-            )
-        return area_alerts
-
-    def _is_blank_mask(self, df: pd.DataFrame) -> pd.Series:
+    def is_blank_mask(self, df: pd.DataFrame) -> pd.Series:
         """Returns a boolean Series marking rows that match the active blank identifier."""
         if (
             not self.blank_correction_applied
@@ -274,248 +216,15 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             return pd.Series(False, index=df.index)
         return df["sample_name"].astype(str).str.strip().str.lower() == blank_id
 
-    @staticmethod
-    def _format_row_id(val) -> str:
-        """Formats a row identifier cleanly as an integer string when numeric."""
-        try:
-            return str(int(val))
-        except (TypeError, ValueError):
-            return str(val)
+    def _is_blank_mask(self, df: pd.DataFrame) -> pd.Series:
+        """Backward-compatible alias for is_blank_mask."""
+        return self.is_blank_mask(df)
 
-    def _detect_precision_alerts(self, valid: pd.DataFrame) -> List[Dict]:
-        """Flags groups whose working-value SD exceeds 3x method_precision."""
-        if self.config.method_precision <= 0:
-            return []
-        threshold = 3 * self.config.method_precision
-        precision_stats = valid.groupby("_group_name")["working_value"].std().reset_index()
-        flagged_samples = precision_stats[precision_stats["working_value"] > threshold][
-            "_group_name"
-        ]
-        prec_alerts = []
-        for name in flagged_samples:
-            sample_rows = valid[valid["_group_name"] == name]
-            val_std = precision_stats[precision_stats["_group_name"] == name][
-                "working_value"
-            ].values[0]
-
-            flyer_suffix = ""
-            if len(sample_rows) >= 3:
-                med_val = sample_rows["working_value"].median()
-                flyers = sample_rows[(sample_rows["working_value"] - med_val).abs() > threshold]
-                if not flyers.empty and "row" in flyers.columns:
-                    flyer_parts = [
-                        self._format_row_id(r) for r in flyers["row"].dropna().tolist()
-                    ]
-                    if flyer_parts:
-                        flyer_suffix = f" (Suspected flyer: Row {', '.join(flyer_parts)})"
-
-            for _, row in sample_rows.iterrows():
-                prec_alerts.append(
-                    {
-                        "row": row.get("row", -1),
-                        "sample_name": name,
-                        "reason": (
-                            f"High Variance: SD ({val_std:.2f}) > 3x method precision "
-                            f"({threshold:.2f}){flyer_suffix}"
-                        ),
-                    }
-                )
-        return prec_alerts
-
-    def detect_outliers(self):  # pylint: disable=too-many-locals,too-many-branches,too-many-statements
+    def detect_outliers(self):
         """
-        Runs automatic diagnostics to identify suspicious data points.
-
-        1. Missing Sample Peak / Autosampler Drop Failure Check.
-        2. Double Drop / Abnormal Response Factor Check (Area/Amount or Area Anomaly).
-        3. Range Check & Anchor Extrapolation Check (on normalized data).
-        4. Precision Check (Sample SD > 3x method precision) with Instrument-Precision Flyer Pinpointing.
-        5. Amplitude Check: Amplitude < 50% or > 200% of run median.
-        6. Single Replicate Check (n=1): Fallback to instrumental method precision.
+        Runs automatic diagnostics to identify suspicious data points and updates `.alerts`.
         """
-        alerts = []
-        valid = self.replicates[~self.replicates["excluded"]].copy()
-        valid = valid[~self._is_blank_mask(valid)].copy()
-
-        # --- 0. Missing Sample Peak Check ---
-        missing_info = getattr(
-            self,
-            "_missing_sample_rows_info",
-            self.replicates.attrs.get("missing_sample_rows_info", {}),
-        )
-        missing_rows_list = sorted(list(missing_info.keys()))
-        for r, name in missing_info.items():
-            alerts.append(
-                {
-                    "row": r,
-                    "sample_name": name,
-                    "reason": (
-                        f"Missing Sample Peak: No sample peak detected for Row {r} ({name}). "
-                        "Suspected autosampler drop failure."
-                    ),
-                }
-            )
-
-        if valid.empty:
-            self._alerts = (
-                pd.DataFrame(alerts).drop_duplicates()
-                if alerts
-                else pd.DataFrame(columns=["row", "sample_name", "reason"])
-            )
-            return
-
-        valid["_group_name"] = valid["sample_name"].apply(self._get_group_name)
-
-        # --- 0b. Blank Subtraction Singularity Check ---
-        if self.blank_correction_applied and "area_net" in valid.columns:
-            bad_blank = valid[valid["area_net"].notna() & (valid["area_net"] <= 0)]
-            for _, row in bad_blank.iterrows():
-                alerts.append(
-                    {
-                        "row": row.get("row", -1),
-                        "sample_name": row["sample_name"],
-                        "reason": (
-                            "Blank Subtraction Invalid: Raw peak area <= mean blank area "
-                            "(net area <= 0). Delta set to NaN."
-                        ),
-                    }
-                )
-
-        # --- 0c. Double Drop / Response Anomaly Check ---
-        area_col = self._find_preferred_area_column(valid)
-        weighed = pd.DataFrame()
-        if "amount" in valid.columns and area_col:
-            weighed = valid[
-                valid["amount"].notna() & (valid["amount"] > 0) & valid[area_col].notna()
-            ].copy()
-
-        if not weighed.empty:
-            weighed["response"] = weighed[area_col] / weighed["amount"]
-            global_median_resp = weighed["response"].median()
-            group_medians = weighed.groupby("_group_name")["response"].median()
-            group_counts = weighed.groupby("_group_name")["response"].count()
-
-            for _, row in weighed.iterrows():
-                gname = row["_group_name"]
-                ref_resp = (
-                    float(group_medians[gname])
-                    if group_counts[gname] >= 2
-                    else float(global_median_resp)
-                )
-                resp_val = float(row["response"])
-                if ref_resp > 0 and resp_val > 1.5 * ref_resp:
-                    r_num = row.get("row", -1)
-                    if r_num - 1 in missing_rows_list or r_num - 2 in missing_rows_list:
-                        reason = (
-                            f"Double Drop Suspected: Unusually high response factor "
-                            f"({resp_val:.0f} vs median {ref_resp:.0f}) following missing sample peak."
-                        )
-                    else:
-                        reason = (
-                            f"Abnormal Area/Amount Ratio: Response factor ({resp_val:.0f}) > "
-                            f"1.5x group median ({ref_resp:.0f}). Suspected double drop or weighing error."
-                        )
-
-                    alerts.append(
-                        {
-                            "row": r_num,
-                            "sample_name": row["sample_name"],
-                            "reason": reason,
-                        }
-                    )
-        elif area_col:
-            alerts.extend(
-                self._check_area_anomaly_alerts(valid, area_col, missing_rows_list)
-            )
-
-        # --- 1. Range Check & Anchor Extrapolation Check (Normalized only) ---
-        norm_col = f"corrected_{self.config.target_column}"
-        if norm_col in valid.columns:
-            r_min, r_max = self.config.absolute_range
-            out_of_range = valid[(valid[norm_col] < r_min) | (valid[norm_col] > r_max)]
-            for _, row in out_of_range.iterrows():
-                sname = row["sample_name"]
-                if self.get_canonical_name(sname, self.anchors) or self.get_canonical_name(
-                    sname, self.controls
-                ):
-                    continue
-                alerts.append(
-                    {
-                        "row": row.get("row", -1),
-                        "sample_name": sname,
-                        "reason": (
-                            f"Value {row[norm_col]:.2f} is outside expected range ({r_min}, {r_max})"
-                        ),
-                    }
-                )
-            alerts.extend(self._check_extrapolation_alerts(valid, norm_col))
-
-        # --- 1b. Calibration Lack-of-Fit Check (Multi-Point OLS Chi-Squared) ---
-        if (
-            self.summary is not None
-            and self.strategy is not None
-            and len(self.anchors) >= 3
-            and getattr(self.strategy, "lack_of_fit_pvalue", 1.0) < 0.05
-        ):
-            alerts.append(
-                {
-                    "row": -1,
-                    "sample_name": "Calibration Curve",
-                    "reason": (
-                        "Calibration Lack-of-Fit: Multi-point anchor residuals "
-                        f"(s_y/x = {self.strategy.residual_std_err:.3f} ‰, "
-                        f"reduced χ² = {self.strategy.reduced_chi_squared:.2f}, "
-                        f"p = {self.strategy.lack_of_fit_pvalue:.4g}) exceed stated anchor "
-                        "uncertainties. Inspect anchors, nonlinearity, or pre-calibration corrections."
-                    ),
-                }
-            )
-
-        # --- 2. Precision Check (Variance) & Small-N Flyer Pinpointing ---
-        alerts.extend(self._detect_precision_alerts(valid))
-
-        # --- 3. Amplitude Check ---
-        amp_col = self.config.amplitude_column
-        if amp_col and amp_col in valid.columns:
-            median_amp = valid[amp_col].median()
-            bad_amp = valid[
-                (valid[amp_col] < 0.5 * median_amp) | (valid[amp_col] > 2.0 * median_amp)
-            ]
-            for _, row in bad_amp.iterrows():
-                alerts.append(
-                    {
-                        "row": row.get("row", -1),
-                        "sample_name": row["sample_name"],
-                        "reason": (
-                            f"Amplitude Anomaly: {row[amp_col]:.0f} is far from run median ({median_amp:.0f})"
-                        ),
-                    }
-                )
-
-        # --- 4. Single Replicate Check (n=1) ---
-        if not getattr(self, "use_method_precision", False):
-            prec = self.config.method_precision if self.config.method_precision > 0 else 0.10
-            counts = valid.groupby("_group_name")["working_value"].count()
-            single_reps = counts[counts == 1].index.tolist()
-            for sname in single_reps:
-                sample_rows = valid[valid["_group_name"] == sname]
-                r_num = sample_rows["row"].iloc[0] if not sample_rows.empty else -1
-                alerts.append(
-                    {
-                        "row": r_num,
-                        "sample_name": sname,
-                        "reason": (
-                            f"Single Replicate (n=1): Defaulted to instrumental method precision "
-                            f"(1-σ = {prec:.2f} ‰) for uncertainty propagation."
-                        ),
-                    }
-                )
-
-        self._alerts = (
-            pd.DataFrame(alerts).drop_duplicates()
-            if alerts
-            else pd.DataFrame(columns=["row", "sample_name", "reason"])
-        )
+        self._alerts = detect_batch_outliers(self)
 
     @property
     def excluded_rows_list(self) -> List[int]:
@@ -726,7 +435,11 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             if isinstance(item, ReferenceMaterial):
                 resolved[item.name] = item
                 continue
-            std = get_standard(item, target_column=self.config.target_column)
+            std = get_standard(
+                item,
+                target_column=self.config.target_column,
+                custom_standards=self.custom_standards,
+            )
             if not std:
                 raise ValueError(
                     f"Standard '{item}' not found in library. Please define it manually."
@@ -879,7 +592,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
     # --- Stage 1: Blank Correction ---
 
-    def _find_preferred_area_column(self, df: pd.DataFrame) -> Optional[str]:
+    def find_preferred_area_column(self, df: pd.DataFrame) -> Optional[str]:
         """Finds the primary peak area column based on config amplitude suffix or standard names."""
         possible_areas = []
         if self.config.amplitude_column:
@@ -891,6 +604,10 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             if col in df.columns:
                 return col
         return None
+
+    def _find_preferred_area_column(self, df: pd.DataFrame) -> Optional[str]:
+        """Backward-compatible alias for find_preferred_area_column."""
+        return self.find_preferred_area_column(df)
 
     def apply_blank_correction(
         self, blank_identifier: str = "bco cap", area_column: Optional[str] = None
@@ -1042,7 +759,11 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         if sub_canonical:
             std_obj = combined_reg[sub_canonical]
         else:
-            std_obj = get_standard(substance_name, target_column=self.config.target_column)
+            std_obj = get_standard(
+                substance_name,
+                target_column=self.config.target_column,
+                custom_standards=self.custom_standards,
+            )
             sub_canonical = std_obj.name if std_obj else substance_name
 
         mask = (
@@ -1250,7 +971,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
     # --- Stage 3: Drift Analysis & Correction ---
 
-    def _get_pre_drift_column(self) -> str:
+    def get_pre_drift_column(self) -> str:
         """
         Returns the column representing the data state immediately prior to drift correction.
         """
@@ -1269,6 +990,10 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         if self.memory_correction_applied and "d_memory_corrected" in self.replicates.columns:
             return "d_memory_corrected"
         return self.config.target_column
+
+    def _get_pre_drift_column(self) -> str:
+        """Backward-compatible alias for get_pre_drift_column."""
+        return self.get_pre_drift_column()
 
     def check_drift(
         self, use_working: bool = False, target_col_override: Optional[str] = None
@@ -1332,78 +1057,9 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
         return pd.DataFrame(results).set_index("Standard")
 
-    def plot_drift(self, ax: Optional[plt.Axes] = None, use_working: bool = False):
-        """
-        Plots target column vs row for all drift monitors with trendlines.
-        """
-        if not self.drift_monitors:
-            raise ValueError("No drift monitors set. Use set_drift_monitors() first.")
-
-        valid_data = self.replicates[~self.replicates["excluded"]].copy()
-
-        valid_data["canonical_name"] = valid_data["sample_name"].apply(
-            lambda x: self.get_canonical_name(x, self.drift_monitors)
-        )
-        drift_data = valid_data[valid_data["canonical_name"].notna()]
-
-        if drift_data.empty:
-            raise ValueError("No data found matching the registered drift monitors.")
-
-        if ax is None:
-            _, ax = plt.subplots(figsize=(10, 6))
-
-        col_to_use = "working_value" if use_working else self._get_pre_drift_column()
-
-        sns.scatterplot(
-            data=drift_data,
-            x="row",
-            y=col_to_use,
-            hue="canonical_name",
-            s=60,
-            alpha=0.7,
-            ax=ax,
-            zorder=3,
-        )
-
-        stats_df = self.check_drift(use_working=use_working)
-        for i, (name, row) in enumerate(stats_df.iterrows()):
-            group = drift_data[drift_data["canonical_name"] == name]
-            x = group["row"]
-            y = group[col_to_use]
-
-            slope = row["Slope"]
-            intercept = y.mean() - slope * x.mean()
-            x_range = np.array([x.min(), x.max()])
-            y_range = slope * x_range + intercept
-
-            ax.plot(x_range, y_range, linestyle="--", alpha=0.8, zorder=2, color="black")
-
-            txt = (
-                f"{name}:\n\n"
-                f"  y = {slope:.3f}x + {intercept:.3f}\n"
-                f"  Slope CI 95%: {slope:.3f} ± {row['CI_95']:.3f}\n"
-                f"  R² = {row['R_squared']:.3f}, p = {row['p_value']:.3f}"
-            )
-
-            ax.annotate(
-                txt,
-                xy=(0.02, 0.95 - i * 0.15),
-                xycoords="axes fraction",
-                fontsize=9,
-                bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="black", alpha=0.8),
-                verticalalignment="top",
-            )
-
-        ax.set_title(f"Analytical Drift: {self.config.name}", fontsize=12, fontweight="bold")
-        ax.set_xlabel("Injection (Row)", fontsize=10)
-        ax.set_ylabel(
-            f"{'Working' if use_working else 'Pre-Drift'} {self.config.target_column}",
-            fontsize=10,
-        )
-        ax.grid(True, linestyle=":", alpha=0.6)
-        ax.legend(title="Drift Monitor", loc="lower right")
-
-        return ax
+    def plot_drift(self, ax=None, use_working: bool = False):
+        """Plots target column vs row for all drift monitors with trendlines."""
+        return plot_batch_drift(self, ax=ax, use_working=use_working)
 
     def apply_drift_correction(self, monitor_name: str):
         """
@@ -1489,142 +1145,26 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         if self.summary is not None:
             self._attach_elemental_to_summary()
 
-    def _execute_elemental_stage(  # pylint: disable=too-many-locals
+    def _execute_elemental_stage(
         self,
         standards: Optional[Dict[str, float]] = None,
         area_column: Optional[str] = None,
     ):
         """Internal execution of elemental weight percent calibration."""
-        if "amount" not in self.replicates.columns:
-            self.elemental_calibration_applied = False
-            raise KeyError("Data does not contain 'amount' (sample weight) column.")
-
-        if area_column is None:
-            if self.blank_correction_applied and "area_net" in self.replicates.columns:
-                area_col = "area_net"
-            else:
-                area_col = self.detect_area_column()
-        else:
-            area_col = area_column
-
-        valid = self.replicates[~self.replicates["excluded"]].copy()
-        valid = valid[~self._is_blank_mask(valid)].copy()
-        weighed = valid[
-            valid["amount"].notna()
-            & (valid["amount"] > 0)
-            & valid[area_col].notna()
-            & (valid[area_col] > 0)
-        ].copy()
-
-        if weighed.empty:
-            self.elemental_calibration_applied = False
-            raise ValueError("No valid weighed rows with positive 'amount' and peak area.")
-
-        cal_reg = {**self.anchors, **self.drift_monitors}
-
-        # Resolve known mass fractions and uncertainties for calibration standards only
-        def lookup_mass_info(sname: str):
-            if standards is not None:
-                for k, v in standards.items():
-                    if k.strip().lower() == sname.strip().lower():
-                        return float(v), 0.0
-                    std_k = get_standard(k, target_column=self.config.target_column)
-                    if std_k and std_k.matches(sname):
-                        return float(v), float(std_k.u_mass_fraction)
-                return None, 0.0
-
-            can = self.get_canonical_name(sname, cal_reg)
-            if can and cal_reg[can].mass_fraction is not None:
-                return (
-                    float(cal_reg[can].mass_fraction),
-                    float(cal_reg[can].u_mass_fraction),
-                )
-            return None, 0.0
-
-        mass_info = weighed["sample_name"].apply(lookup_mass_info)
-        weighed["known_mass_pct"] = [m[0] for m in mass_info]
-        weighed["known_u_mass_pct"] = [m[1] for m in mass_info]
-        cal_rows = weighed[weighed["known_mass_pct"].notna()].copy()
-
-        if cal_rows.empty:
-            self.elemental_calibration_applied = False
-            raise ValueError(
-                "No standards with known elemental mass_fraction found in weighed replicates."
-            )
-
-        # Elemental mass in standards: M_elem = amount * (mass_pct / 100.0)
-        cal_rows["elem_mass"] = cal_rows["amount"] * (cal_rows["known_mass_pct"] / 100.0)
-
-        # Response factor k = sum(area * elem_mass) / sum(area^2) (linear through origin)
-        areas_std = cal_rows[area_col].values.astype(float)
-        masses_std = cal_rows["elem_mass"].values.astype(float)
-        k_factor = float(np.sum(areas_std * masses_std) / np.sum(areas_std**2))
-
-        # Relative standard error of k_factor across calibration replicates + certificate uncertainty
-        indiv_k = masses_std / areas_std
-        rel_u_rep = (
-            float(np.std(indiv_k, ddof=1) / (np.sqrt(len(indiv_k)) * k_factor))
-            if len(indiv_k) > 1 and k_factor > 0
-            else 0.01
+        self.elemental_info = execute_elemental_calibration(
+            self,
+            standards=standards,
+            area_column=area_column,
+            get_standard_fn=get_standard,
         )
-        rel_u_cert = float(
-            np.sqrt(
-                np.mean(
-                    (
-                        cal_rows["known_u_mass_pct"].values.astype(float)
-                        / cal_rows["known_mass_pct"].values.astype(float)
-                    )
-                    ** 2
-                )
-            )
-        )
-        rel_u_k = float(np.sqrt(rel_u_rep**2 + rel_u_cert**2))
-
-        elem_sym = self.config.element_symbol or "Element"
-        pct_col = f"weight_pct_{elem_sym}"
-
-        # Calculate elemental weight percent for all weighed rows
-        valid_amt = self.replicates["amount"] > 0
-        est_mass = self.replicates[area_col] * k_factor
-        self.replicates[pct_col] = np.where(
-            valid_amt, (est_mass / self.replicates["amount"]) * 100.0, np.nan
-        )
-
-        self.elemental_info = {
-            "element_symbol": elem_sym,
-            "pct_column": pct_col,
-            "area_column": area_col,
-            "k_factor": k_factor,
-            "rel_u_k": rel_u_k,
-            "n_standards": len(cal_rows),
-        }
 
     def _attach_elemental_to_summary(self):
         """Aggregates elemental weight percent into self.summary if elemental calibration is active."""
-        if not self.elemental_calibration_applied or not self.elemental_info or self.summary is None:
-            return
-
-        pct_col = self.elemental_info["pct_column"]
-        u_pct_col = f"u_{pct_col}"
-        rel_u_k = self.elemental_info["rel_u_k"]
-
-        if pct_col not in self.replicates.columns:
-            return
-
-        summary_data = self.replicates[~self.replicates["excluded"]].copy()
-        summary_data = summary_data[~self._is_blank_mask(summary_data)].copy()
-        summary_data["group_name"] = summary_data["sample_name"].apply(self._get_group_name)
-
-        elem_agg = summary_data.groupby("group_name")[pct_col].agg(["mean", "sem"])
-        self.summary[pct_col] = elem_agg["mean"]
-        # Combine replicate SEM and calibration response factor uncertainty in quadrature
-        sem_filled = elem_agg["sem"].fillna(0.0)
-        u_cal = elem_agg["mean"].abs() * rel_u_k
-        self.summary[u_pct_col] = np.sqrt(sem_filled**2 + u_cal**2)
+        attach_elemental_to_summary(self)
 
     # --- Stage 4: Calibration & Uncertainty Propagation ---
 
-    def _get_working_value_label(self) -> str:
+    def get_working_value_label(self) -> str:
         """Returns a descriptive y-axis label reflecting active pre-calibration corrections."""
         active = []
         if self.memory_correction_applied:
@@ -1639,91 +1179,25 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             return f"Measured {self.config.target_column} ({'/'.join(active)}-Corrected)"
         return f"Measured {self.config.target_column} (Raw)"
 
-    def plot_calibration(self, ax: Optional[plt.Axes] = None):
-        """
-        Plots the calibration curve showing all individual anchor replicates
-        and the fitted calibration line.
-        """
-        if self.strategy is None:
-            raise RuntimeError("Run .process() before requesting calibration plot.")
+    def _get_working_value_label(self) -> str:
+        """Backward-compatible alias for get_working_value_label."""
+        return self.get_working_value_label()
 
-        valid_data = self.replicates[~self.replicates["excluded"]].copy()
+    def plot_calibration(self, ax=None):
+        """Plots the calibration curve showing anchor replicates and fitted calibration line."""
+        return plot_batch_calibration(self, ax=ax)
 
-        valid_data["canonical_name"] = valid_data["sample_name"].apply(
-            lambda x: self.get_canonical_name(x, self.anchors)
-        )
-        anchor_data = valid_data[valid_data["canonical_name"].notna()].copy()
-
-        def get_true_val(canonical_name):
-            return self.anchors[canonical_name].d_true
-
-        anchor_data["d_true"] = anchor_data["canonical_name"].apply(get_true_val)
-
-        if anchor_data.empty:
-            raise ValueError("No anchors found in data to plot.")
-
-        if ax is None:
-            _, ax = plt.subplots(figsize=(8, 6))
-
-        sns.scatterplot(
-            data=anchor_data,
-            x="d_true",
-            y="working_value",
-            hue="canonical_name",
-            ax=ax,
-            s=60,
-            alpha=0.8,
-            zorder=3,
-        )
-
-        t_min, t_max = anchor_data["d_true"].min(), anchor_data["d_true"].max()
-        pad = (t_max - t_min) * 0.1 if t_max != t_min else 1.0
-        t_line = np.linspace(t_min - pad, t_max + pad, 100)
-
-        m = self.strategy.slope
-        b = self.strategy.intercept
-        y_line = (t_line * m) + b
-
-        ax.plot(
-            t_line,
-            y_line,
-            color="black",
-            linestyle="--",
-            label="Calibration Line",
-            zorder=2,
-        )
-
-        txt = (
-            f"Fit Equation (Measured vs True):\n"
-            f"  y = {m:.4f}x + {b:.4f}\n"
-            f"  R² = {self.strategy.r_squared:.4f}"
-        )
-
-        ax.annotate(
-            txt,
-            xy=(0.05, 0.95),
-            xycoords="axes fraction",
-            fontsize=10,
-            bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="black", alpha=0.8),
-            verticalalignment="top",
-        )
-
-        scale_suffix = f" vs. {self.config.scale}" if self.config.scale else ""
-        ax.set_title(f"Calibration Curve: {self.config.name}", fontsize=12, fontweight="bold")
-        ax.set_xlabel(f"Reference Value (True{scale_suffix})", fontsize=10)
-        ax.set_ylabel(self._get_working_value_label(), fontsize=10)
-        ax.legend(loc="lower right")
-        ax.grid(True, linestyle=":", alpha=0.6)
-
-        return ax
-
-    def _get_group_name(self, raw_name: str) -> str:
+    def get_group_name(self, raw_name: str) -> str:
         """Maps raw sample names to canonical anchor/control/monitor names, or preserves unknown sample names."""
         for reg in (self.anchors, self.controls, self.drift_monitors):
             can_name = self.get_canonical_name(raw_name, reg)
             if can_name:
                 return can_name
         return raw_name
+
+    def _get_group_name(self, raw_name: str) -> str:
+        """Backward-compatible alias for get_group_name."""
+        return self.get_group_name(raw_name)
 
     def _filter_metadata_columns(self, meta_df: pd.DataFrame) -> List[str]:
         """Filters out metadata columns that collide with core analytical columns."""
@@ -2243,14 +1717,27 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         """
         return self.get_qaqc(round_decimals=2)
 
-    def save_report(self, filepath: str):
+    def save_report(self, filepath: str, round_decimals: Optional[int] = None):
         """
-        Exports the Results, QAQC, Uncertainty_Budget, and Parameters tables to an Excel file.
+        Exports Results, QAQC, Uncertainty_Budget, Alerts, Replicates, and Parameters
+        tables to an Excel workbook (preserving full floating-point precision by default).
         """
-        export_batch_to_excel(self, filepath)
+        export_batch_to_excel(self, filepath, round_decimals=round_decimals)
 
-    def save_html_report(self, filepath: str, offline: bool = False):
+    def save_html_report(
+        self,
+        filepath: str,
+        offline: bool = False,
+        lab_name: Optional[str] = None,
+        logo_path: Optional[str] = None,
+    ):
         """
         Exports the results, diagnostics, and interactive plots to a standalone HTML file.
         """
-        generate_html_report(self, filepath, offline=offline)
+        generate_html_report(
+            self,
+            filepath,
+            offline=offline,
+            lab_name=lab_name,
+            logo_path=logo_path,
+        )

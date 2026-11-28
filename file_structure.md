@@ -27,12 +27,15 @@ isotools/
 │   ├── __init__.py
 │   ├── core.py                 # The 'Batch' controller & canonical CF-IRMS pipeline
 │   ├── config.py               # System configurations (NITROGEN, WATER_H, WATER_O, CARBON_13C)
+│   ├── diagnostics.py          # Automated outlier, area/amplitude, and extrapolation diagnostics
+│   ├── elemental.py            # Elemental composition (%C/%N) calibration stage
 │   ├── models.py               # Data classes (ReferenceMaterial)
+│   ├── plotting.py             # Matplotlib drift and calibration diagnostic plots
 │   ├── qaqc_log.py             # Long-term QA/QC CSV logger & Shewhart control charts
 │   ├── standards.py            # Registry of reference materials, get_standard, register_standard
 │   ├── reporting/              # Export and visualization modules
 │   │   ├── __init__.py
-│   │   ├── excel.py            # Multi-sheet Excel exporter (Results, QAQC, Uncertainty_Budget, Parameters)
+│   │   ├── excel.py            # Multi-sheet Excel exporter (Results, QAQC, Uncertainty_Budget, Alerts, Replicates, Parameters)
 │   │   ├── html.py             # Standalone Plotly + Jinja2 HTML report generators
 │   │   ├── assets/             # Laboratory logo and static assets
 │   │   │   └── isologo_lih.jpg

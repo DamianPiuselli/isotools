@@ -411,3 +411,38 @@ def test_canonical_alerts_anchor_range_skip_and_mixed_matrix_response(mock_read)
     batch.join_metadata(meta2)
     assert "Site" not in batch.replicates.columns
     assert "Region" in batch.replicates.columns
+
+
+@patch("isotools.utils.readers.pd.read_excel")
+def test_batch_custom_standards_isolated_from_global(mock_read):
+    """Verify Batch(..., custom_standards=...) resolves local standards without mutating DEFAULT_STANDARDS."""
+    data = {
+        "Row": [1, 2, 3, 4, 5, 6],
+        "Identifier 1": ["LA1", "LA1", "Local-Anc-2", "Local-Anc-2", "Unknown_S", "Unknown_S"],
+        "Peak Nr": [2] * 6,
+        "Ampl 28": [1500.0] * 6,
+        "d 15N/14N": [0.0, 0.0, 20.0, 20.0, 10.0, 10.0],
+    }
+    mock_read.return_value = pd.DataFrame(data)
+    custom = [
+        ReferenceMaterial(
+            name="Local-Anc-1",
+            d_true=2.5,
+            u_true=0.1,
+            target_column="d15n",
+            aliases=["LA1"],
+        ),
+        ReferenceMaterial(
+            name="Local-Anc-2",
+            d_true=22.5,
+            u_true=0.2,
+            target_column="d15n",
+        ),
+    ]
+    batch = Batch("dummy.xls", config=NITROGEN, custom_standards=custom)
+    assert get_standard("Local-Anc-1", target_column="d15n") is None
+
+    batch.set_anchors(["Local-Anc-1", "Local-Anc-2"])
+    batch.process(TwoPointLinear())
+    summary = batch.get_report(round_decimals=None)
+    assert summary.loc["Unknown_S", "corrected_d15n"] == pytest.approx(12.5)

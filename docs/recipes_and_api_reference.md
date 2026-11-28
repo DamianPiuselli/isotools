@@ -203,7 +203,7 @@ The primary object representing an analytical sequence.
 
 | Method / Property | Arguments | Description |
 | :--- | :--- | :--- |
-| `Batch(...)` | `filepath`, `config`, `sheet_name=0` | Initializes and cleans the dataset via `IsodatReader`. |
+| `Batch(...)` | `filepath`, `config`, `sheet_name=0`, `custom_standards=None` | Initializes and cleans the dataset via `IsodatReader` (with optional batch-local `ReferenceMaterial` list). |
 | `set_anchors(names)` | `List[str \| ReferenceMaterial]` | Registers standards used to fit the calibration curve. |
 | `set_controls(names)` | `List[str \| ReferenceMaterial]` | Registers standards used for QC accuracy/trueness verification. |
 | `set_drift_monitors(names)` | `List[str \| ReferenceMaterial]` | Registers standards used to monitor instrumental drift. |
@@ -226,8 +226,8 @@ The primary object representing an analytical sequence.
 | `get_qaqc(round_decimals=None)` | `Optional[int]` | Returns Control trueness summary with configurable (or unrounded) precision. |
 | `uncertainty_budget` | *Property* | Returns percentage breakdown of combined uncertainty variance sources. |
 | `alerts` | *Property* | DataFrame listing all flagged outlier diagnostic notices and failure modes. |
-| `save_report(filepath)` | `str` | Exports multi-sheet Excel file (`Results`, `QAQC`, `Uncertainty_Budget`, `Parameters`). |
-| `save_html_report(filepath, ...)` | `str`, `offline=False` | Generates standalone interactive ISO 17025 HTML report. |
+| `save_report(filepath, ...)` | `str`, `round_decimals=None` | Exports multi-sheet ISO 17025 Excel file (`Results`, `QAQC`, `Uncertainty_Budget`, `Alerts`, `Replicates`, `Parameters`) at full precision by default. |
+| `save_html_report(filepath, ...)` | `str`, `offline=False`, `lab_name=None`, `logo_path=None` | Generates standalone interactive ISO 17025 HTML report with optional offline JS and custom lab branding. |
 
 ---
 
@@ -250,7 +250,7 @@ Manages longitudinal laboratory QA/QC tracking.
 | Method | Arguments | Description |
 | :--- | :--- | :--- |
 | `QualityControlLog(csv_path)` | `str` | Initializes or loads the historical CSV control database. |
-| `record_batch(batch)` | `Batch` | Appends all Control standard measurements from a processed batch. |
+| `record_batch(batch, ...)` | `Batch`, `allow_duplicates=False` | Appends Control standard measurements from a processed batch (skips duplicate sequence/date/standard rows unless `allow_duplicates=True`). |
 | `get_control_history(...)` | `standard_name`, `target_column=None` | Returns historical DataFrame of measurements for a control standard. |
 | `plot_shewhart(...)` | `standard_name`, `target_column=None` | Plots a Matplotlib Shewhart chart with $\pm 2s$ warning and $\pm 3s$ action limits. |
 | `save_shewhart_html(...)` | `standard_name`, `filepath`, `target_column=None`, `offline=False` | Exports a standalone interactive Plotly HTML Shewhart dashboard. |

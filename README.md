@@ -70,7 +70,7 @@ run.save_html_report("Water_18O_Report.html")
 For detailed information, see:
 
 1.  **[Concepts and Workflow](docs/concepts_and_workflow.md):** Understanding the `Batch` lifecycle, the canonical CF-IRMS order of operations, small-$N$ outlier philosophy, metadata integration, and `QualityControlLog` Shewhart charts.
-2.  **[Calibration and Uncertainty](docs/calibration_and_uncertainty.md):** Mathematical details of calibration strategies (`SinglePointOffset`, `TwoPointLinear`, `MultiPointLinear`), lack-of-fit leverage formulation, full-pipeline Kragten propagation, and `batch.uncertainty_budget`.
+2.  **[Calibration and Uncertainty](docs/calibration_and_uncertainty.md):** Mathematical details of calibration strategies (`SinglePointOffset`, `TwoPointLinear`, `MultiPointLinear`), $\chi^2$ lack-of-fit diagnostics, full-pipeline Kragten propagation, and `batch.uncertainty_budget`.
 3.  **[Managing Standards](docs/managing_standards.md):** Built-in IAEA/USGS/NIST standards registry, elemental mass fractions, isotope disambiguation, and custom registration.
 4.  **[Workflow Recipes & API Reference](docs/recipes_and_api_reference.md):** Copy-pasteable workflow recipes (Dual-Isotope Water, Weighed Solid C/N with elemental `%C`/`%N`, Long-Term QA/QC) and comprehensive public API reference.
 5.  **[AI Agent Data-Processing Skill](.agents/skills/isotools-data-processing/SKILL.md):** Procedural runbook for AI agents assisting laboratory analysts with data ingestion, outlier triage, calibration, and report generation.

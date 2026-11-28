@@ -238,3 +238,71 @@ def test_en_score_zero_uncertainty_and_anchor_control_overlap_warning(mock_read)
     assert qaqc.loc["C_Exact", "Bias"] == pytest.approx(0.0)
     assert qaqc.loc["C_Exact", "En_Score"] == pytest.approx(0.0)
     assert bool(qaqc.loc["C_Exact", "Within_Unc"]) is True
+
+
+@patch("isotools.utils.readers.pd.read_excel")
+def test_qc_log_dedup_schema_chronology_and_offline_html(mock_read, tmp_path):
+    """
+    Verify QualityControlLog skips duplicate batch/standard entries (unless allow_duplicates=True),
+    aligns legacy CSV schemas, sorts history chronologically by acquisition_date,
+    and embeds inline Plotly JS in offline Shewhart HTML reports.
+    """
+    def _make_batch(filename, acq_date):
+        data = {
+            "Row": [1, 2, 3, 4],
+            "Identifier 1": ["USGS34", "USGS34", "USGS35", "USGS35"],
+            "Peak Nr": [2, 2, 2, 2],
+            "Ampl 28": [2000.0] * 4,
+            "d 15N/14N": [-1.8, -1.8, 2.7, 2.7],
+        }
+        mock_read.return_value = pd.DataFrame(data)
+        batch = Batch(filename, config=NITROGEN)
+        batch.acquisition_date = acq_date
+        batch.set_anchors(["USGS34"])
+        batch.set_controls(["USGS35"])
+        batch.process(SinglePointOffset())
+        return batch
+
+    log_path = tmp_path / "qc_log.csv"
+    qc_log = QualityControlLog(str(log_path))
+
+    # Record out-of-order acquisition dates
+    batch_later = _make_batch("run_later.xls", "2026-03-10")
+    batch_earlier = _make_batch("run_earlier.xls", "2026-01-05")
+    qc_log.record_batch(batch_later)
+    qc_log.record_batch(batch_earlier)
+
+    history = qc_log.get_control_history("USGS35", target_column="d15n")
+    assert list(history["filename"]) == ["run_earlier.xls", "run_later.xls"]
+
+    # Duplicate recording skipped with warning by default
+    with pytest.warns(UserWarning, match="Skipped 1 duplicate"):
+        qc_log.record_batch(batch_later)
+    assert len(qc_log.get_control_history("USGS35", target_column="d15n")) == 2
+
+    # Explicit opt-in allows duplicate entry
+    qc_log.record_batch(batch_later, allow_duplicates=True)
+    assert len(qc_log.get_control_history("USGS35", target_column="d15n")) == 3
+
+    # Legacy CSV missing new columns is aligned automatically on next append
+    legacy_path = tmp_path / "legacy_qc.csv"
+    pd.DataFrame([{
+        "timestamp": "2025-12-01T00:00:00",
+        "filename": "old_run.xls",
+        "target_column": "d15n",
+        "standard_name": "USGS35",
+        "measured_value": 2.68,
+    }]).to_csv(legacy_path, index=False)
+    legacy_log = QualityControlLog(str(legacy_path))
+    legacy_log.record_batch(batch_earlier)
+    reloaded = pd.read_csv(legacy_path)
+    assert list(reloaded.columns) == QualityControlLog.COLUMNS
+    assert len(reloaded) == 2
+
+    # Offline Shewhart HTML embeds Plotly JS locally without CDN script tag
+    offline_html = tmp_path / "shewhart_offline.html"
+    qc_log.save_shewhart_html("USGS35", str(offline_html), offline=True)
+    html_content = offline_html.read_text(encoding="utf-8")
+    assert '<script src="https://cdn.plot.ly/' not in html_content
+    assert "Plotly.newPlot" in html_content
+    assert "<script>" in html_content
