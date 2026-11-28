@@ -96,6 +96,9 @@ class IsodatReader:
             df["sample_name"] = df["sample_name"].astype(str).str.strip()
             df = df[df["sample_name"] != ""].copy()
 
+        # Coerce row and peak_nr before filtering so string-formatted cells work cleanly
+        df = self._coerce_numeric_columns(df, targets=("row", "peak_nr"))
+
         # 6. Track raw row metadata before filtering
         missing_sample_info = {}
         if "row" in df.columns:
@@ -127,13 +130,24 @@ class IsodatReader:
 
         return df
 
-    def _coerce_numeric_columns(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Coerces expected numeric measurement columns to float if stored as object dtype."""
-        numeric_targets = [self.config.target_column, self.config.amplitude_column, "amount"]
-        numeric_targets.extend(
-            c for c in df.columns if c.startswith(("area_", "amp_", "r1"))
-        )
+    def _coerce_numeric_columns(
+        self, df: pd.DataFrame, targets: Optional[tuple] = None
+    ) -> pd.DataFrame:
+        """Coerces expected numeric measurement columns to float if stored as non-numeric dtype."""
+        if targets is not None:
+            numeric_targets = list(targets)
+        else:
+            numeric_targets = [
+                self.config.target_column,
+                self.config.amplitude_column,
+                "amount",
+                "row",
+                "peak_nr",
+            ]
+            numeric_targets.extend(
+                c for c in df.columns if c.startswith(("area_", "amp_", "r1"))
+            )
         for col in set(numeric_targets):
-            if col and col in df.columns and df[col].dtype == object:
+            if col and col in df.columns and not pd.api.types.is_numeric_dtype(df[col]):
                 df[col] = pd.to_numeric(df[col], errors="coerce")
         return df

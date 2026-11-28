@@ -124,3 +124,44 @@ def test_drift_no_monitors():
         batch = Batch("dummy.xls", config=WATER_H)
         with pytest.raises(ValueError, match="No drift monitors set"):
             batch.check_drift()
+
+
+@patch("isotools.utils.readers.pd.read_excel")
+def test_drift_nan_constant_row_and_rollback_safety(mock_read, drift_data):
+    """
+    Verify check_drift skips NaN/constant-row monitors and failed apply_drift_correction
+    preserves prior valid drift state without leaving stale pre_drift_working_value.
+    """
+    df_with_nan = drift_data.copy()
+    df_with_nan.loc[0, "d 3H2/2H2"] = float("nan")
+    df_const = pd.DataFrame({
+        "Identifier 1": ["Mar_H"] * 4,
+        "Peak Nr": [3] * 4,
+        "d 3H2/2H2": [-0.5, -0.4, -0.6, -0.5],
+        "Row": [99, 99, 99, 99],
+    })
+    df_all = pd.concat([df_with_nan, df_const], ignore_index=True)
+    mock_read.return_value = df_all
+
+    batch = Batch("dummy.xls", config=WATER_H)
+    batch.set_drift_monitors(["Buenos Aires_H", "Mar_H"])
+    stats = batch.check_drift()
+
+    assert "Buenos Aires_H" in stats.index
+    assert "Mar_H" not in stats.index
+    assert not pd.isna(stats.loc["Buenos Aires_H", "Slope"])
+
+    # Failed apply before any drift -> no stale pre_drift_working_value left behind
+    with pytest.raises(ValueError, match="insufficient data"):
+        batch.apply_drift_correction("Mar_H")
+    assert batch.drift_correction_applied is False
+    assert "pre_drift_working_value" not in batch.replicates.columns
+
+    # Apply valid drift, then fail with invalid monitor -> restores valid drift state
+    batch.apply_drift_correction("Buenos Aires_H")
+    valid_working = batch.replicates["working_value"].copy()
+    with pytest.raises(ValueError, match="insufficient data"):
+        batch.apply_drift_correction("Mar_H")
+    assert batch.drift_correction_applied is True
+    assert batch.drift_monitor_used == "Buenos Aires_H"
+    pd.testing.assert_series_equal(batch.replicates["working_value"], valid_working)

@@ -1,13 +1,18 @@
 ```text
 isotools/
+├── .agents/
+│   └── skills/
+│       └── isotools-data-processing/
+│           └── SKILL.md          # Agent CF-IRMS data-processing runbook
 ├── .github/
 │   └── workflows/
-│       ├── main.yml            # CI test runner (pytest across Python 3.10–3.12)
+│       ├── main.yml            # CI test runner (pytest across Python 3.10–3.13)
 │       └── pylint.yml          # CI linter workflow
 ├── docs/                       # Conceptual & mathematical documentation
 │   ├── calibration_and_uncertainty.md
 │   ├── concepts_and_workflow.md
-│   └── managing_standards.md
+│   ├── managing_standards.md
+│   └── recipes_and_api_reference.md
 ├── examples/
 │   └── dual_isotope_water/     # Synthetic dual-isotope water workflow & report generator
 │       ├── generate_synthetic_water_data.py

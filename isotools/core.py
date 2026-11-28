@@ -114,6 +114,12 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         self.strategy: Optional[CalibrationStrategy] = None
         self._alerts: pd.DataFrame = pd.DataFrame(columns=["row", "sample_name", "reason"])
         self._acquisition_date: Optional[str] = None
+        self._missing_sample_rows_info: Dict[int, str] = dict(
+            self.replicates.attrs.get("missing_sample_rows_info", {})
+        )
+        self._initial_missing_sample_rows_info: Dict[int, str] = dict(
+            self._missing_sample_rows_info
+        )
 
         # 3. Initial Diagnostics
         self.detect_outliers()
@@ -268,6 +274,54 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             return pd.Series(False, index=df.index)
         return df["sample_name"].astype(str).str.strip().str.lower() == blank_id
 
+    @staticmethod
+    def _format_row_id(val) -> str:
+        """Formats a row identifier cleanly as an integer string when numeric."""
+        try:
+            return str(int(val))
+        except (TypeError, ValueError):
+            return str(val)
+
+    def _detect_precision_alerts(self, valid: pd.DataFrame) -> List[Dict]:
+        """Flags groups whose working-value SD exceeds 3x method_precision."""
+        if self.config.method_precision <= 0:
+            return []
+        threshold = 3 * self.config.method_precision
+        precision_stats = valid.groupby("_group_name")["working_value"].std().reset_index()
+        flagged_samples = precision_stats[precision_stats["working_value"] > threshold][
+            "_group_name"
+        ]
+        prec_alerts = []
+        for name in flagged_samples:
+            sample_rows = valid[valid["_group_name"] == name]
+            val_std = precision_stats[precision_stats["_group_name"] == name][
+                "working_value"
+            ].values[0]
+
+            flyer_suffix = ""
+            if len(sample_rows) >= 3:
+                med_val = sample_rows["working_value"].median()
+                flyers = sample_rows[(sample_rows["working_value"] - med_val).abs() > threshold]
+                if not flyers.empty and "row" in flyers.columns:
+                    flyer_parts = [
+                        self._format_row_id(r) for r in flyers["row"].dropna().tolist()
+                    ]
+                    if flyer_parts:
+                        flyer_suffix = f" (Suspected flyer: Row {', '.join(flyer_parts)})"
+
+            for _, row in sample_rows.iterrows():
+                prec_alerts.append(
+                    {
+                        "row": row.get("row", -1),
+                        "sample_name": name,
+                        "reason": (
+                            f"High Variance: SD ({val_std:.2f}) > 3x method precision "
+                            f"({threshold:.2f}){flyer_suffix}"
+                        ),
+                    }
+                )
+        return prec_alerts
+
     def detect_outliers(self):  # pylint: disable=too-many-locals,too-many-branches,too-many-statements
         """
         Runs automatic diagnostics to identify suspicious data points.
@@ -284,7 +338,11 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         valid = valid[~self._is_blank_mask(valid)].copy()
 
         # --- 0. Missing Sample Peak Check ---
-        missing_info = self.replicates.attrs.get("missing_sample_rows_info", {})
+        missing_info = getattr(
+            self,
+            "_missing_sample_rows_info",
+            self.replicates.attrs.get("missing_sample_rows_info", {}),
+        )
         missing_rows_list = sorted(list(missing_info.keys()))
         for r, name in missing_info.items():
             alerts.append(
@@ -299,10 +357,14 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             )
 
         if valid.empty:
-            self._alerts = pd.DataFrame(alerts)
-            if not self._alerts.empty:
-                self._alerts = pd.DataFrame(alerts).drop_duplicates()
+            self._alerts = (
+                pd.DataFrame(alerts).drop_duplicates()
+                if alerts
+                else pd.DataFrame(columns=["row", "sample_name", "reason"])
+            )
             return
+
+        valid["_group_name"] = valid["sample_name"].apply(self._get_group_name)
 
         # --- 0b. Blank Subtraction Singularity Check ---
         if self.blank_correction_applied and "area_net" in valid.columns:
@@ -329,22 +391,29 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
         if not weighed.empty:
             weighed["response"] = weighed[area_col] / weighed["amount"]
-            median_resp = weighed["response"].median()
+            global_median_resp = weighed["response"].median()
+            group_medians = weighed.groupby("_group_name")["response"].median()
+            group_counts = weighed.groupby("_group_name")["response"].count()
 
-            if median_resp > 0:
-                high_resp = weighed[weighed["response"] > 1.5 * median_resp]
-                for _, row in high_resp.iterrows():
+            for _, row in weighed.iterrows():
+                gname = row["_group_name"]
+                ref_resp = (
+                    float(group_medians[gname])
+                    if group_counts[gname] >= 2
+                    else float(global_median_resp)
+                )
+                resp_val = float(row["response"])
+                if ref_resp > 0 and resp_val > 1.5 * ref_resp:
                     r_num = row.get("row", -1)
-                    resp_val = row["response"]
                     if r_num - 1 in missing_rows_list or r_num - 2 in missing_rows_list:
                         reason = (
                             f"Double Drop Suspected: Unusually high response factor "
-                            f"({resp_val:.0f} vs median {median_resp:.0f}) following missing sample peak."
+                            f"({resp_val:.0f} vs median {ref_resp:.0f}) following missing sample peak."
                         )
                     else:
                         reason = (
                             f"Abnormal Area/Amount Ratio: Response factor ({resp_val:.0f}) > "
-                            f"1.5x run median ({median_resp:.0f}). Suspected double drop or weighing error."
+                            f"1.5x group median ({ref_resp:.0f}). Suspected double drop or weighing error."
                         )
 
                     alerts.append(
@@ -365,10 +434,15 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             r_min, r_max = self.config.absolute_range
             out_of_range = valid[(valid[norm_col] < r_min) | (valid[norm_col] > r_max)]
             for _, row in out_of_range.iterrows():
+                sname = row["sample_name"]
+                if self.get_canonical_name(sname, self.anchors) or self.get_canonical_name(
+                    sname, self.controls
+                ):
+                    continue
                 alerts.append(
                     {
                         "row": row.get("row", -1),
-                        "sample_name": row["sample_name"],
+                        "sample_name": sname,
                         "reason": (
                             f"Value {row[norm_col]:.2f} is outside expected range ({r_min}, {r_max})"
                         ),
@@ -398,46 +472,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             )
 
         # --- 2. Precision Check (Variance) & Small-N Flyer Pinpointing ---
-        # Note: Classical parametric outlier tests (Grubbs', Dixon's Q) have poor statistical power
-        # at routine CF-IRMS replicate counts (n=2 to 4). Instead, we use the known instrumental
-        # method repeatability (sigma_method) as an external reference scale:
-        #   - For n >= 3, any replicate deviating from the group median by > 3*sigma_method
-        #     (and accounting for the majority of the group spread) is pinpointed as the suspected flyer.
-        #   - For n = 2, the median equals the mean so neither replicate can be distinguished without
-        #     an external check (amplitude/area), so both rows are flagged for review.
-        if self.config.method_precision > 0:
-            threshold = 3 * self.config.method_precision
-            precision_stats = valid.groupby("sample_name")["working_value"].std().reset_index()
-            flagged_samples = precision_stats[precision_stats["working_value"] > threshold][
-                "sample_name"
-            ]
-
-            for name in flagged_samples:
-                sample_rows = valid[valid["sample_name"] == name]
-                val_std = precision_stats[precision_stats["sample_name"] == name][
-                    "working_value"
-                ].values[0]
-
-                flyer_suffix = ""
-                if len(sample_rows) >= 3:
-                    med_val = sample_rows["working_value"].median()
-                    deviations = (sample_rows["working_value"] - med_val).abs()
-                    flyers = sample_rows[deviations > threshold]
-                    if not flyers.empty and "row" in flyers.columns:
-                        flyer_rows_str = ", ".join(str(int(r)) for r in flyers["row"].tolist())
-                        flyer_suffix = f" (Suspected flyer: Row {flyer_rows_str})"
-
-                for _, row in sample_rows.iterrows():
-                    alerts.append(
-                        {
-                            "row": row.get("row", -1),
-                            "sample_name": name,
-                            "reason": (
-                                f"High Variance: SD ({val_std:.2f}) > 3x method precision "
-                                f"({threshold:.2f}){flyer_suffix}"
-                            ),
-                        }
-                    )
+        alerts.extend(self._detect_precision_alerts(valid))
 
         # --- 3. Amplitude Check ---
         amp_col = self.config.amplitude_column
@@ -460,10 +495,10 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         # --- 4. Single Replicate Check (n=1) ---
         if not getattr(self, "use_method_precision", False):
             prec = self.config.method_precision if self.config.method_precision > 0 else 0.10
-            counts = valid.groupby("sample_name")["working_value"].count()
+            counts = valid.groupby("_group_name")["working_value"].count()
             single_reps = counts[counts == 1].index.tolist()
             for sname in single_reps:
-                sample_rows = valid[valid["sample_name"] == sname]
+                sample_rows = valid[valid["_group_name"] == sname]
                 r_num = sample_rows["row"].iloc[0] if not sample_rows.empty else -1
                 alerts.append(
                     {
@@ -476,9 +511,11 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                     }
                 )
 
-        self._alerts = pd.DataFrame(alerts)
-        if not self._alerts.empty:
-            self._alerts = self._alerts.drop_duplicates()
+        self._alerts = (
+            pd.DataFrame(alerts).drop_duplicates()
+            if alerts
+            else pd.DataFrame(columns=["row", "sample_name", "reason"])
+        )
 
     @property
     def excluded_rows_list(self) -> List[int]:
@@ -491,7 +528,13 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         ):
             excluded_df = self.replicates[self.replicates["excluded"]]
             if not excluded_df.empty:
-                return sorted(list(excluded_df["row"].unique().astype(int)))
+                vals = []
+                for r in excluded_df["row"].dropna().unique():
+                    try:
+                        vals.append(int(r))
+                    except (TypeError, ValueError):
+                        continue
+                return sorted(set(vals))
         return []
 
     # --- Data Cleaning & Canonical Correction Pipeline ---
@@ -507,13 +550,36 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         if "row" in self.replicates.columns:
             mask = self.replicates["row"].isin(row_ids)
             self.replicates.loc[mask, "excluded"] = True
+            for r in row_ids:
+                self._missing_sample_rows_info.pop(r, None)
             self._recompute_working_values()
         else:
             raise KeyError("Data does not contain 'row' column for exclusion.")
 
+    def include_rows(self, row_ids: List[int]):
+        """
+        Re-includes previously excluded rows (by Isodat Row number) and recomputes
+        active pre-calibration corrections and diagnostics.
+        """
+        if "row" in self.replicates.columns:
+            mask = self.replicates["row"].isin(row_ids)
+            self.replicates.loc[mask, "excluded"] = False
+            for r in row_ids:
+                if r in self._initial_missing_sample_rows_info:
+                    self._missing_sample_rows_info[r] = self._initial_missing_sample_rows_info[r]
+            self._recompute_working_values()
+        else:
+            raise KeyError("Data does not contain 'row' column for inclusion.")
+
+    def reset_exclusions(self):
+        """Clears all manual and automatic row exclusions and recomputes the pipeline."""
+        self.replicates["excluded"] = False
+        self._missing_sample_rows_info = dict(self._initial_missing_sample_rows_info)
+        self._recompute_working_values()
+
     def exclude_first_injections(self, n_skip: int = 1):
         """
-        Excludes the first `n_skip` injections of every contiguous vial/sample block
+        Excludes the first `n_skip` physical injections of every contiguous vial/sample block
         (ordered by injection 'row'), provided the block has more than `n_skip` injections.
         Essential for liquid water IRMS runs where early injections suffer from memory carryover.
 
@@ -523,19 +589,71 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         if n_skip < 1:
             raise ValueError("n_skip must be >= 1.")
 
-        valid = self.replicates[~self.replicates["excluded"]].sort_values("row")
-        if valid.empty:
+        all_sorted = self.replicates.sort_values("row")
+        if all_sorted.empty:
             return
 
-        # Identify contiguous blocks where sample_name stays the same
-        block_ids = (valid["sample_name"] != valid["sample_name"].shift()).cumsum()
+        # Identify contiguous physical blocks using canonical group names
+        block_keys = all_sorted["sample_name"].apply(self._get_group_name)
+        block_ids = (block_keys != block_keys.shift()).cumsum()
         rows_to_exclude = []
-        for _, block in valid.groupby(block_ids):
+        for _, block in all_sorted.groupby(block_ids):
             if len(block) > n_skip:
-                rows_to_exclude.extend(block["row"].iloc[:n_skip].tolist())
+                first_k = block.iloc[:n_skip]
+                pending = first_k[~first_k["excluded"]]["row"].tolist()
+                rows_to_exclude.extend(pending)
 
         if rows_to_exclude:
             self.exclude_rows(rows_to_exclude)
+
+    def _apply_stage_safely(self, flag_attr: str, params_attr: str, apply_fn: Callable[[], None]):
+        """Applies a pre-calibration stage with automatic state rollback on failure."""
+        prev_applied = getattr(self, flag_attr)
+        prev_params = getattr(self, params_attr)
+        apply_fn()
+        try:
+            self._recompute_working_values()
+        except Exception:
+            setattr(self, flag_attr, prev_applied)
+            setattr(self, params_attr, prev_params)
+            self._recompute_working_values()
+            raise
+
+    def _clear_inactive_stage_columns(self):
+        """Removes stale intermediate columns for any inactive pre-calibration stages."""
+        drop_cols = []
+        if not self.memory_correction_applied:
+            drop_cols.append("d_memory_corrected")
+            self.memory_coefficients = None
+            self.memory_info = None
+        if not self.blank_correction_applied:
+            drop_cols.extend(["area_net", "d_blank_corrected"])
+            self.blank_info = None
+        if not self.linearity_correction_applied:
+            drop_cols.extend(["pre_linearity_working_value", "d_linearity_corrected"])
+            self.linearity_slope = None
+            self.linearity_std_err = None
+            self.linearity_ci95 = None
+            self.linearity_p_value = None
+            self.linearity_r2 = None
+            self.linearity_substance_used = None
+            self.linearity_area_ref = None
+            self.linearity_is_direct = False
+            self.linearity_source = None
+            self.linearity_info = None
+        if not self.drift_correction_applied:
+            drop_cols.extend(["pre_drift_working_value", "d_drift_corrected"])
+            self.drift_monitor_used = None
+            self.drift_slope = None
+            self.drift_std_err = None
+            self.drift_ci95 = None
+            self.drift_p_value = None
+            self.drift_r2 = None
+            self.drift_info = None
+
+        existing_drop = [c for c in drop_cols if c in self.replicates.columns]
+        if existing_drop:
+            self.replicates = self.replicates.drop(columns=existing_drop)
 
     def _recompute_working_values(self):
         """
@@ -548,21 +666,22 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             4. Refresh diagnostics and invalidate calibration summary
         """
         self.replicates["working_value"] = self.replicates[self.config.target_column].copy()
+        self._clear_inactive_stage_columns()
 
         # 0b. Stage 0b: Sample-to-Sample Memory Correction
-        if self.memory_correction_applied and self._memory_params is not None:
+        if self.memory_correction_applied and isinstance(self._memory_params, dict):
             self._execute_memory_stage(**self._memory_params)
 
         # 1. Stage 1: Mass-Balance Blank Correction
-        if self.blank_correction_applied and self._blank_params:
+        if self.blank_correction_applied and isinstance(self._blank_params, dict):
             self._execute_blank_stage(**self._blank_params)
 
         # 2. Stage 2: Signal Intensity / Peak Area Linearity Correction
-        if self.linearity_correction_applied and self._linearity_params:
+        if self.linearity_correction_applied and isinstance(self._linearity_params, dict):
             self._execute_linearity_stage(**self._linearity_params)
 
         # 3. Stage 3: Temporal Sequence Drift Correction
-        if self.drift_correction_applied and self._drift_params:
+        if self.drift_correction_applied and isinstance(self._drift_params, dict):
             self._execute_drift_stage(**self._drift_params)
 
         # 3b. Stage 4b: Recompute Elemental Composition if active
@@ -646,25 +765,34 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             max_injections: Number of initial injections per block to estimate when
                 coefficients is None (default 3).
         """
-        self._memory_params = {
-            "coefficients": coefficients,
-            "max_injections": max_injections,
-        }
-        self.memory_correction_applied = True
-        self._recompute_working_values()
+        if coefficients is not None:
+            for c in coefficients:
+                c_val = float(c)
+                if not 0.0 <= c_val < 1.0:
+                    raise ValueError(
+                        f"Memory coefficients must satisfy 0.0 <= m_j < 1.0 (got {c})."
+                    )
+        def _enable_memory():
+            self._memory_params = {
+                "coefficients": coefficients,
+                "max_injections": max_injections,
+            }
+            self.memory_correction_applied = True
+
+        self._apply_stage_safely("memory_correction_applied", "_memory_params", _enable_memory)
 
     def _estimate_memory_coefficients(
         self, all_sorted: pd.DataFrame, max_injections: int = 3
     ) -> List[float]:
         """
         Estimates memory coefficients [m_1, m_2, ...] from contiguous vial transitions
-        where the step change |d_curr_final - d_prev_final| is significant (> 5 ‰)
+        where the step change |d_curr_final - d_prev_final| is significant
         and the block has at least max_injections + 1 replicates.
         """
-        block_ids = (
-            all_sorted["sample_name"] != all_sorted["sample_name"].shift()
-        ).cumsum()
+        block_keys = all_sorted["sample_name"].apply(self._get_group_name)
+        block_ids = (block_keys != block_keys.shift()).cumsum()
         blocks = [group for _, group in all_sorted.groupby(block_ids)]
+        min_step = max(5.0, 15.0 * self.config.method_precision)
 
         coeff_samples: List[List[float]] = [[] for _ in range(max_injections)]
         for idx in range(1, len(blocks)):
@@ -682,7 +810,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             prev_final = float(prev_valid["working_value"].iloc[-2:].mean())
             curr_final = float(curr_valid["working_value"].iloc[-2:].mean())
             step = curr_final - prev_final
-            if abs(step) < 5.0:
+            if abs(step) < min_step:
                 continue
 
             for j in range(max_injections):
@@ -717,21 +845,14 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         else:
             coeffs = [float(c) for c in coefficients]
 
-        block_ids = (
-            all_sorted["sample_name"] != all_sorted["sample_name"].shift()
-        ).cumsum()
+        block_keys = all_sorted["sample_name"].apply(self._get_group_name)
+        block_ids = (block_keys != block_keys.shift()).cumsum()
         blocks = list(all_sorted.groupby(block_ids))
 
         d_mem_series = self.replicates["working_value"].copy()
         prev_final: Optional[float] = None
 
         for _, grp in blocks:
-            # Asymptotic final value of this block (mean of trailing valid replicates)
-            valid_grp = grp[~grp["excluded"]]
-            ref_grp = valid_grp if not valid_grp.empty else grp
-            tail_count = min(2, len(ref_grp))
-            curr_final = float(ref_grp["working_value"].iloc[-tail_count:].mean())
-
             if prev_final is not None:
                 for j, (row_idx, row_data) in enumerate(grp.iterrows()):
                     if j < len(coeffs) and 0.0 < coeffs[j] < 1.0:
@@ -740,7 +861,11 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                         d_corr = d_meas + (m_j / (1.0 - m_j)) * (d_meas - prev_final)
                         d_mem_series.loc[row_idx] = d_corr
 
-            prev_final = curr_final
+            # Asymptotic final value of this block (mean of trailing corrected valid replicates)
+            valid_grp = grp[~grp["excluded"]]
+            ref_grp = valid_grp if not valid_grp.empty else grp
+            tail_count = min(2, len(ref_grp))
+            prev_final = float(d_mem_series.loc[ref_grp.index].iloc[-tail_count:].mean())
 
         self.replicates["d_memory_corrected"] = d_mem_series
         self.replicates["working_value"] = d_mem_series
@@ -781,12 +906,14 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             blank_identifier: Name (or partial alias) of the blank sample.
             area_column: Specific area column to use. If None, auto-detected.
         """
-        self._blank_params = {
-            "blank_identifier": blank_identifier,
-            "area_column": area_column,
-        }
-        self.blank_correction_applied = True
-        self._recompute_working_values()
+        def _enable_blank():
+            self._blank_params = {
+                "blank_identifier": blank_identifier,
+                "area_column": area_column,
+            }
+            self.blank_correction_applied = True
+
+        self._apply_stage_safely("blank_correction_applied", "_blank_params", _enable_blank)
 
     def _execute_blank_stage(
         self, blank_identifier: str = "bco cap", area_column: Optional[str] = None
@@ -912,8 +1039,9 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
         combined_reg = {**self.anchors, **self.controls, **self.drift_monitors}
         sub_canonical = self.get_canonical_name(substance_name, combined_reg)
-        std_obj = None
-        if not sub_canonical:
+        if sub_canonical:
+            std_obj = combined_reg[sub_canonical]
+        else:
             std_obj = get_standard(substance_name, target_column=self.config.target_column)
             sub_canonical = std_obj.name if std_obj else substance_name
 
@@ -958,15 +1086,16 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
         area_col = self.detect_area_column(area_column)
         valid_data = self.replicates[~self.replicates["excluded"]].copy()
-        filtered = self.match_substance_rows(valid_data, substance_name)
+        filtered = self.match_substance_rows(valid_data, substance_name).copy()
 
         if filtered.empty:
             return pd.DataFrame(
                 columns=["Slope", "Std_Err", "CI_95", "p_value", "R_squared", "n", "Mean_Area"]
             )
 
+        filtered["_group_name"] = filtered["sample_name"].apply(self._get_group_name)
         results = []
-        for name, group in filtered.groupby("sample_name"):
+        for name, group in filtered.groupby("_group_name"):
             group_clean = group.dropna(subset=[area_col, col_to_use])
             if len(group_clean) < 3:
                 continue
@@ -1008,6 +1137,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         substance_name: Optional[str] = None,
         area_ref: Optional[float] = None,
         area_column: Optional[str] = None,
+        slope_std_err: float = 0.0,
     ):
         """
         Applies mass/intensity linearity correction to working_value (Stage 2 of CF-IRMS pipeline).
@@ -1019,15 +1149,22 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             raise ValueError(
                 "Must provide either a direct 'slope' or a 'substance_name' to infer slope."
             )
+        if slope_std_err < 0:
+            raise ValueError("slope_std_err cannot be negative.")
 
-        self._linearity_params = {
-            "slope": slope,
-            "substance_name": substance_name,
-            "area_ref": area_ref,
-            "area_column": area_column,
-        }
-        self.linearity_correction_applied = True
-        self._recompute_working_values()
+        def _enable_linearity():
+            self._linearity_params = {
+                "slope": slope,
+                "substance_name": substance_name,
+                "area_ref": area_ref,
+                "area_column": area_column,
+                "slope_std_err": float(slope_std_err),
+            }
+            self.linearity_correction_applied = True
+
+        self._apply_stage_safely(
+            "linearity_correction_applied", "_linearity_params", _enable_linearity
+        )
 
     def _execute_linearity_stage(
         self,
@@ -1035,6 +1172,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         substance_name: Optional[str] = None,
         area_ref: Optional[float] = None,
         area_column: Optional[str] = None,
+        slope_std_err: float = 0.0,
     ):
         """Internal execution of Stage 2 (Linearity Correction) on post-blank working_value."""
         area_col = self.detect_area_column(area_column)
@@ -1043,7 +1181,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             "working_value"
         ].copy()
 
-        std_err = 0.0
+        std_err = float(slope_std_err)
         ci_95 = None
         p_val = None
         r2 = None
@@ -1060,11 +1198,14 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                 target_col_override="pre_linearity_working_value",
             )
             if stats.empty:
-                self.linearity_correction_applied = False
-                self._linearity_params = None
                 raise ValueError(
                     f"Could not calculate linearity slope for substance '{substance_name}'. "
                     "Insufficient data."
+                )
+            if len(stats) > 1:
+                warnings.warn(
+                    f"Multiple substances {list(stats.index)} matched '{substance_name}' "
+                    f"for linearity regression; using '{stats.index[0]}'."
                 )
             matched_name = stats.index[0]
             slope = float(stats.loc[matched_name, "Slope"])
@@ -1072,18 +1213,6 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             ci_95 = float(stats.loc[matched_name, "CI_95"])
             p_val = float(stats.loc[matched_name, "p_value"])
             r2 = float(stats.loc[matched_name, "R_squared"])
-        elif substance_name:
-            stats = self.check_linearity(
-                substance_name=substance_name,
-                area_column=area_col,
-                target_col_override="pre_linearity_working_value",
-            )
-            if not stats.empty:
-                matched_name = stats.index[0]
-                std_err = float(stats.loc[matched_name, "Std_Err"])
-                ci_95 = float(stats.loc[matched_name, "CI_95"])
-                p_val = float(stats.loc[matched_name, "p_value"])
-                r2 = float(stats.loc[matched_name, "R_squared"])
 
         valid_mask = ~self.replicates["excluded"]
         non_blank_valid = valid_mask & ~self._is_blank_mask(self.replicates)
@@ -1125,7 +1254,10 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         """
         Returns the column representing the data state immediately prior to drift correction.
         """
-        if "pre_drift_working_value" in self.replicates.columns:
+        if (
+            self.drift_correction_applied
+            and "pre_drift_working_value" in self.replicates.columns
+        ):
             return "pre_drift_working_value"
         if (
             self.linearity_correction_applied
@@ -1165,23 +1297,27 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
         results = []
         for name, group in drift_data.groupby("canonical_name"):
-            if len(group) < 3:
+            group_clean = group.dropna(subset=["row", col_to_use])
+            if len(group_clean) < 3:
                 continue
 
-            x = group["row"]
-            y = group[col_to_use]
+            x = group_clean["row"]
+            y = group_clean[col_to_use]
+            if x.max() == x.min():
+                continue
 
             slope, _, r_value, p_value, std_err = sp_stats.linregress(x, y)
 
             df_deg = len(x) - 2
             t_crit = sp_stats.t.ppf(0.975, df_deg)
-            ci_95 = t_crit * std_err
+            std_err_val = float(std_err) if not np.isnan(std_err) else 0.0
+            ci_95 = float(t_crit * std_err_val)
 
             results.append(
                 {
                     "Standard": name,
                     "Slope": slope,
-                    "Std_Err": float(std_err) if not np.isnan(std_err) else 0.0,
+                    "Std_Err": std_err_val,
                     "CI_95": ci_95,
                     "p_value": p_value,
                     "R_squared": r_value**2,
@@ -1277,9 +1413,11 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         Args:
             monitor_name: Name or alias of the drift monitor standard.
         """
-        self._drift_params = {"monitor_name": monitor_name}
-        self.drift_correction_applied = True
-        self._recompute_working_values()
+        def _enable_drift():
+            self._drift_params = {"monitor_name": monitor_name}
+            self.drift_correction_applied = True
+
+        self._apply_stage_safely("drift_correction_applied", "_drift_params", _enable_drift)
 
     def _execute_drift_stage(self, monitor_name: str):
         """Internal execution of Stage 3 (Linear Drift Correction) on post-blank/post-linearity working_value."""
@@ -1293,8 +1431,6 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         if resolved_monitor not in drift_stats.index:
             resolved_monitor = self.get_canonical_name(monitor_name, self.drift_monitors)
             if not resolved_monitor or resolved_monitor not in drift_stats.index:
-                self.drift_correction_applied = False
-                self._drift_params = None
                 raise ValueError(
                     f"Monitor standard '{monitor_name}' not found or has insufficient data for drift analysis."
                 )
@@ -1374,33 +1510,35 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         valid = self.replicates[~self.replicates["excluded"]].copy()
         valid = valid[~self._is_blank_mask(valid)].copy()
         weighed = valid[
-            valid["amount"].notna() & (valid["amount"] > 0) & valid[area_col].notna()
+            valid["amount"].notna()
+            & (valid["amount"] > 0)
+            & valid[area_col].notna()
+            & (valid[area_col] > 0)
         ].copy()
 
         if weighed.empty:
             self.elemental_calibration_applied = False
             raise ValueError("No valid weighed rows with positive 'amount' and peak area.")
 
-        combined_reg = {**self.anchors, **self.controls, **self.drift_monitors}
+        cal_reg = {**self.anchors, **self.drift_monitors}
 
-        # Resolve known mass fractions and uncertainties for standards in the run
+        # Resolve known mass fractions and uncertainties for calibration standards only
         def lookup_mass_info(sname: str):
-            if standards:
+            if standards is not None:
                 for k, v in standards.items():
                     if k.strip().lower() == sname.strip().lower():
                         return float(v), 0.0
                     std_k = get_standard(k, target_column=self.config.target_column)
                     if std_k and std_k.matches(sname):
                         return float(v), float(std_k.u_mass_fraction)
-            can = self.get_canonical_name(sname, combined_reg)
-            if can and combined_reg[can].mass_fraction is not None:
+                return None, 0.0
+
+            can = self.get_canonical_name(sname, cal_reg)
+            if can and cal_reg[can].mass_fraction is not None:
                 return (
-                    float(combined_reg[can].mass_fraction),
-                    float(combined_reg[can].u_mass_fraction),
+                    float(cal_reg[can].mass_fraction),
+                    float(cal_reg[can].u_mass_fraction),
                 )
-            std_obj = get_standard(sname, target_column=self.config.target_column)
-            if std_obj and std_obj.mass_fraction is not None:
-                return float(std_obj.mass_fraction), float(std_obj.u_mass_fraction)
             return None, 0.0
 
         mass_info = weighed["sample_name"].apply(lookup_mass_info)
@@ -1587,6 +1725,36 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                 return can_name
         return raw_name
 
+    def _filter_metadata_columns(self, meta_df: pd.DataFrame) -> List[str]:
+        """Filters out metadata columns that collide with core analytical columns."""
+        protected_exact = {
+            "row",
+            "excluded",
+            "working_value",
+            "sample_name",
+            "peak_nr",
+            "amount",
+            "area_net",
+            "mean",
+            "sem",
+            "count",
+            "u_measurement",
+            "combined_uncertainty",
+            self.config.target_column,
+            f"corrected_{self.config.target_column}",
+        }
+        protected_prefixes = ("d_", "pct_", "var_", "u_", "weight_pct_")
+        skipped = [
+            c
+            for c in meta_df.columns
+            if c in protected_exact or str(c).startswith(protected_prefixes)
+        ]
+        if skipped:
+            warnings.warn(
+                f"Metadata column(s) {skipped} collide with core analytical columns and were skipped."
+            )
+        return [c for c in meta_df.columns if c not in skipped]
+
     def join_metadata(self, metadata: pd.DataFrame | str, on: str = "sample_name"):
         """
         Joins external sample metadata (e.g., site info, coordinates, depth) to the Batch
@@ -1598,10 +1766,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                 If `on` is not a column in `metadata`, the DataFrame index is used.
         """
         if isinstance(metadata, str):
-            if metadata.lower().endswith(".csv"):
-                meta_df = pd.read_csv(metadata)
-            else:
-                meta_df = pd.read_excel(metadata)
+            meta_df = pd.read_csv(metadata) if metadata.lower().endswith(".csv") else pd.read_excel(metadata)
         elif isinstance(metadata, pd.DataFrame):
             meta_df = metadata.copy()
         else:
@@ -1614,15 +1779,23 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             meta_df.index = meta_df.index.astype(str).str.strip()
             meta_df = meta_df[~meta_df.index.duplicated(keep="first")]
 
-        new_cols = [c for c in meta_df.columns if c not in ("row", "excluded", "working_value")]
+        # Clean up any previously attached metadata columns to avoid orphans on re-join
+        old_cols = [c for c in self._metadata_cols if c in self.replicates.columns]
+        if old_cols:
+            self.replicates = self.replicates.drop(columns=old_cols)
+        if self.summary is not None and self._metadata_cols:
+            self.summary = self.summary.drop(
+                columns=[c for c in self._metadata_cols if c in self.summary.columns]
+            )
+
+        new_cols = self._filter_metadata_columns(meta_df)
         self.metadata = meta_df[new_cols].copy()
         self._metadata_cols = list(new_cols)
 
-        # Attach metadata columns to replicates by sample_name
+        group_series = self.replicates["sample_name"].apply(self._get_group_name)
         for col in self._metadata_cols:
-            if col in self.replicates.columns:
-                self.replicates = self.replicates.drop(columns=[col])
-            self.replicates[col] = self.replicates["sample_name"].map(self.metadata[col])
+            mapped_raw = self.replicates["sample_name"].map(self.metadata[col])
+            self.replicates[col] = mapped_raw.fillna(group_series.map(self.metadata[col]))
 
         if self.summary is not None:
             self._attach_metadata_to_summary()
@@ -2050,6 +2223,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                 "Within_Unc",
             ]
         ]
+        df_qc.index.name = "group_name"
         if round_decimals is not None:
             num_cols = [
                 "True_Value",

@@ -53,10 +53,26 @@ def test_exclude_first_injections(mock_read):
 
     mock_read.return_value = pd.DataFrame(rows)
     batch = Batch("dummy.xls", config=WATER_O)
+    batch.exclude_rows([1])
+    batch.exclude_first_injections(2)
     batch.exclude_first_injections(2)
 
     excluded_rows = batch.replicates[batch.replicates["excluded"]]["row"].tolist()
     assert excluded_rows == [1, 2, 7, 8, 13, 14]
+
+
+@patch("isotools.utils.readers.pd.read_excel")
+def test_memory_coefficient_validation(mock_read):
+    """Verify invalid manual memory coefficients are rejected."""
+    mock_read.return_value = pd.DataFrame([
+        {"Row": 1, "Identifier 1": "W1", "Peak Nr": 4, "d 18O/16O": -10.0, "Ampl 28": 2000.0},
+        {"Row": 2, "Identifier 1": "W2", "Peak Nr": 4, "d 18O/16O": -20.0, "Ampl 28": 2000.0},
+    ])
+    batch = Batch("dummy.xls", config=WATER_O)
+    with pytest.raises(ValueError, match="Memory coefficients"):
+        batch.apply_memory_correction(coefficients=[1.2])
+    with pytest.raises(ValueError, match="Memory coefficients"):
+        batch.apply_memory_correction(coefficients=[-0.05])
 
 
 @patch("isotools.utils.readers.pd.read_excel")
@@ -199,3 +215,40 @@ def test_calibrate_elemental_composition_and_dual_cn_ratio(mock_read):
         # Acetanilide C8H9NO has mass C/N = 6.86 and atomic C/N = 8.0
         assert "6.86" in html_text
         assert "8.0" in html_text
+
+
+@patch("isotools.utils.readers.pd.read_excel")
+def test_elemental_calibration_scoping_no_control_or_alias_hijack(mock_read):
+    """
+    Verify calibrate_elemental_composition does not fit on QC controls or unregistered
+    global aliases (e.g. 'Graphite'), and does not fall through when `standards` is passed.
+    """
+    df_c = pd.DataFrame([
+        {
+            "Row": 1, "Identifier 1": "USGS40", "Peak Nr": 3, "Ampl 44": 2000.0,
+            "d 13C/12C": -26.39, "Area 44": 40.82, "Amount": 1.0,
+        },
+        {
+            "Row": 2, "Identifier 1": "Acetanilide", "Peak Nr": 3, "Ampl 44": 2500.0,
+            "d 13C/12C": -29.53, "Area 44": 999.0, "Amount": 1.0,
+        },
+        {
+            "Row": 3, "Identifier 1": "Graphite", "Peak Nr": 3, "Ampl 44": 2500.0,
+            "d 13C/12C": -18.0, "Area 44": 500.0, "Amount": 1.0,
+        },
+    ])
+    mock_read.return_value = df_c
+
+    batch = Batch("dummy_c.xls", config=CARBON_13C)
+    batch.set_anchors(["USGS40"])
+    batch.set_controls(["Acetanilide"])
+    batch.calibrate_elemental_composition()
+
+    # Only USGS40 (1 row) should calibrate k_factor, NOT Acetanilide (control) or Graphite (unregistered)
+    assert batch.elemental_info["n_standards"] == 1
+    assert batch.elemental_info["k_factor"] == pytest.approx(0.01)
+
+    # Explicit standards dict must not fall through to USGS40 when USGS40 is omitted
+    batch.calibrate_elemental_composition(standards={"Acetanilide": 71.09})
+    assert batch.elemental_info["n_standards"] == 1
+    assert batch.elemental_info["k_factor"] == pytest.approx(0.7109 / 999.0)

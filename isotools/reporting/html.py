@@ -59,8 +59,11 @@ def _create_drift_plot(batch) -> str:  # pylint: disable=too-many-locals,too-man
     if valid_data.empty:
         return "<p>No data available for drift plot.</p>"
 
-    # Use pre-drift working values if blank, linearity, or memory corrections were applied prior to drift
-    if "pre_drift_working_value" in valid_data.columns:
+    # Use pre-drift working values only when drift correction is active
+    if (
+        getattr(batch, "drift_correction_applied", False)
+        and "pre_drift_working_value" in valid_data.columns
+    ):
         y_col = "pre_drift_working_value"
     elif (
         getattr(batch, "linearity_correction_applied", False)
@@ -410,18 +413,30 @@ def _create_linearity_plot(batch) -> str:  # pylint: disable=too-many-locals,too
     ):
         return "<p>No linearity correction applied.</p>"
 
-    try:
-        area_col = batch.detect_area_column()
-    except ValueError:
-        return "<p>Area column not available for linearity plot.</p>"
+    lin_info = getattr(batch, "linearity_info", None)
+    area_col = lin_info.get("area_column") if isinstance(lin_info, dict) else None
+    if not area_col or area_col not in batch.replicates.columns:
+        try:
+            area_col = batch.detect_area_column()
+        except ValueError:
+            return "<p>Area column not available for linearity plot.</p>"
 
     valid_data = batch.replicates[~batch.replicates["excluded"]].copy()
     if valid_data.empty:
         return "<p>No valid data for linearity plot.</p>"
 
     fig = go.Figure()
+    is_direct = getattr(batch, "linearity_is_direct", False)
     substance = getattr(batch, "linearity_substance_used", None)
-    sub_data = _match_linearity_substance(batch, valid_data, substance)
+    if is_direct and (not substance or substance == "Manual Input"):
+        blank_mask = (
+            batch._is_blank_mask(valid_data)  # pylint: disable=protected-access
+            if hasattr(batch, "_is_blank_mask")
+            else pd.Series(False, index=valid_data.index)
+        )
+        sub_data = valid_data[~blank_mask]
+    else:
+        sub_data = _match_linearity_substance(batch, valid_data, substance)
 
     if not sub_data.empty:
         if "pre_linearity_working_value" in sub_data.columns:
@@ -566,6 +581,20 @@ def _create_linearity_plot(batch) -> str:  # pylint: disable=too-many-locals,too
     )
 
 
+def _format_qaqc_table_html(batch, include_units: bool = False) -> Optional[str]:
+    """Formats a processed Batch's QA/QC table as HTML, or returns None if unavailable."""
+    if batch.summary is None or batch.qaqc.empty:
+        return None
+    df_qc = batch.qaqc.copy().reset_index()
+    rename_map = {"group_name": "Sample Identifier", "index": "Sample Identifier"}
+    if include_units:
+        tcol = batch.config.target_column
+        rename_map[f"corrected_{tcol}"] = f"Measured {tcol} (‰)"
+        rename_map["True_Value"] = "True Value (‰)"
+    df_qc.rename(columns=rename_map, inplace=True)
+    return df_qc.to_html(classes="table", border=0, index=False)
+
+
 def generate_html_report(batch, filepath: str, offline: bool = False):
     """
     Renders the Batch data into a standalone HTML report.
@@ -581,19 +610,17 @@ def generate_html_report(batch, filepath: str, offline: bool = False):
 
     if batch.summary is not None:
         results_df = batch.report.copy().reset_index()
-        results_df.rename(columns={"group_name": "Sample Identifier"}, inplace=True)
+        results_df.rename(
+            columns={"group_name": "Sample Identifier", "index": "Sample Identifier"},
+            inplace=True,
+        )
         results_table_html = results_df.to_html(classes="table", border=0, index=False)
-
-        qaqc_df = batch.qaqc.copy()
-        if not qaqc_df.empty:
-            qaqc_df = qaqc_df.reset_index()
-            qaqc_df.rename(columns={"group_name": "Sample Identifier"}, inplace=True)
-            qaqc_table_html = qaqc_df.to_html(classes="table", border=0, index=False)
-        else:
-            qaqc_table_html = None
-
+        qaqc_table_html = _format_qaqc_table_html(batch, include_units=False)
         budget_df = batch.uncertainty_budget.copy().reset_index()
-        budget_df.rename(columns={"group_name": "Sample Identifier"}, inplace=True)
+        budget_df.rename(
+            columns={"group_name": "Sample Identifier", "index": "Sample Identifier"},
+            inplace=True,
+        )
         budget_table_html = budget_df.to_html(classes="table", border=0, index=False)
     else:
         results_table_html = (
@@ -602,9 +629,10 @@ def generate_html_report(batch, filepath: str, offline: bool = False):
         qaqc_table_html = None
         budget_table_html = None
 
+    inline_plotly = get_plotlyjs().replace("</", "<\\/") if offline else None
     context = {
         **_extract_iso_info(batch),
-        "plotly_js_inline": get_plotlyjs() if offline else None,
+        "plotly_js_inline": inline_plotly,
         "is_processed": batch.summary is not None,
         "logo_b64": _get_logo_base64(),
         "processing_date": datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -725,7 +753,7 @@ def _create_dual_isotope_plot(batch1, batch2) -> str:  # pylint: disable=too-man
                         x=x_line,
                         y=y_lmwl,
                         mode="lines",
-                        name=f"LMWL (y = {slope:.2f}x + {intercept:.2f})",
+                        name=f"LMWL (OLS: y = {slope:.2f}x + {intercept:.2f})",
                         line=dict(color="#10b981", width=2),
                         hoverinfo="skip",
                     )
@@ -858,7 +886,54 @@ def _compute_dual_derived_columns(
     return merged
 
 
-def generate_dual_isotope_html_report(  # pylint: disable=too-many-locals
+def _build_dual_results_table_html(batch1, batch2, t1: str, t2: str) -> str:
+    """Builds the merged outer-joined dual-isotope results HTML table."""
+    if batch1.summary is None or batch2.summary is None:
+        return (
+            "<p><i>Batches not yet processed. Run .process() on both batches "
+            "to see combined results.</i></p>"
+        )
+
+    r1 = (
+        batch1.get_report(round_decimals=None).copy()
+        if hasattr(batch1, "get_report")
+        else batch1.report.copy()
+    )
+    r2 = (
+        batch2.get_report(round_decimals=None).copy()
+        if hasattr(batch2, "get_report")
+        else batch2.report.copy()
+    )
+    meta1 = set(getattr(batch1, "_metadata_cols", []))
+    meta2 = set(getattr(batch2, "_metadata_cols", []))
+    shared_meta = [c for c in (meta1 & meta2) if c in r1.columns and c in r2.columns]
+    for mcol in shared_meta:
+        r1[mcol] = r1[mcol].combine_first(r2[mcol])
+    r2_clean = r2.drop(columns=shared_meta) if shared_meta else r2
+
+    merged = pd.merge(
+        r1,
+        r2_clean,
+        left_index=True,
+        right_index=True,
+        how="outer",
+        suffixes=(f"_{t1}", f"_{t2}"),
+    )
+    merged = _compute_dual_derived_columns(
+        merged, t1, t2, f"corrected_{t1}", f"corrected_{t2}"
+    )
+    num_cols = merged.select_dtypes(include=[np.number]).columns
+    merged[num_cols] = merged[num_cols].round(2)
+
+    merged_df = merged.reset_index()
+    merged_df.rename(
+        columns={"group_name": "Sample Identifier", "index": "Sample Identifier"},
+        inplace=True,
+    )
+    return merged_df.to_html(classes="table", border=0, index=False)
+
+
+def generate_dual_isotope_html_report(
     batch1,
     batch2,
     filepath: str,
@@ -883,76 +958,19 @@ def generate_dual_isotope_html_report(  # pylint: disable=too-many-locals
         a["system"] = batch2.config.name
     combined_alerts = alerts1 + alerts2
 
-    if batch1.summary is not None and batch2.summary is not None:
-        r1 = (
-            batch1.get_report(round_decimals=None)
-            if hasattr(batch1, "get_report")
-            else batch1.report.copy()
-        )
-        r2 = (
-            batch2.get_report(round_decimals=None)
-            if hasattr(batch2, "get_report")
-            else batch2.report.copy()
-        )
-        t1 = batch1.config.target_column
-        t2 = batch2.config.target_column
-        col1 = f"corrected_{t1}"
-        col2 = f"corrected_{t2}"
+    t1 = batch1.config.target_column
+    t2 = batch2.config.target_column
+    is_water_dual = (
+        ("2h" in t1.lower() and "18o" in t2.lower())
+        or ("18o" in t1.lower() and "2h" in t2.lower())
+    )
+    is_processed = batch1.summary is not None and batch2.summary is not None
 
-        merged = pd.merge(
-            r1, r2, left_index=True, right_index=True, suffixes=(f"_{t1}", f"_{t2}")
-        )
-        merged = _compute_dual_derived_columns(merged, t1, t2, col1, col2)
-
-        num_cols = merged.select_dtypes(include=[np.number]).columns
-        merged[num_cols] = merged[num_cols].round(2)
-
-        merged_df = merged.reset_index()
-        merged_df.rename(columns={"group_name": "Sample Identifier"}, inplace=True)
-        results_table_html = merged_df.to_html(classes="table", border=0, index=False)
-    else:
-        results_table_html = (
-            "<p><i>Batches not yet processed. Run .process() on both batches "
-            "to see combined results.</i></p>"
-        )
-
-    qaqc1 = batch1.qaqc
-    qaqc2 = batch2.qaqc
-
-    if not qaqc1.empty:
-        q1 = qaqc1.copy().reset_index()
-        q1.rename(
-            columns={
-                "group_name": "Sample Identifier",
-                f"corrected_{batch1.config.target_column}": (
-                    f"Measured {batch1.config.target_column} (‰)"
-                ),
-                "True_Value": "True Value (‰)",
-            },
-            inplace=True,
-        )
-        qaqc1_table_html = q1.to_html(classes="table", border=0, index=False)
-    else:
-        qaqc1_table_html = None
-
-    if not qaqc2.empty:
-        q2 = qaqc2.copy().reset_index()
-        q2.rename(
-            columns={
-                "group_name": "Sample Identifier",
-                f"corrected_{batch2.config.target_column}": (
-                    f"Measured {batch2.config.target_column} (‰)"
-                ),
-                "True_Value": "True Value (‰)",
-            },
-            inplace=True,
-        )
-        qaqc2_table_html = q2.to_html(classes="table", border=0, index=False)
-    else:
-        qaqc2_table_html = None
-
+    inline_plotly = get_plotlyjs().replace("</", "<\\/") if offline else None
     context = {
-        "plotly_js_inline": get_plotlyjs() if offline else None,
+        "plotly_js_inline": inline_plotly,
+        "is_processed": is_processed,
+        "is_water_dual": is_water_dual,
         "logo_b64": _get_logo_base64(),
         "title": title,
         "filename": f"{batch1.filename} / {batch2.filename}",
@@ -965,9 +983,9 @@ def generate_dual_isotope_html_report(  # pylint: disable=too-many-locals
         "dual_plot_html": _create_dual_isotope_plot(batch1, batch2),
         "cal_plot_1_html": _create_calibration_plot(batch1),
         "cal_plot_2_html": _create_calibration_plot(batch2),
-        "results_table_html": results_table_html,
-        "qaqc1_table_html": qaqc1_table_html,
-        "qaqc2_table_html": qaqc2_table_html,
+        "results_table_html": _build_dual_results_table_html(batch1, batch2, t1, t2),
+        "qaqc1_table_html": _format_qaqc_table_html(batch1, include_units=True),
+        "qaqc2_table_html": _format_qaqc_table_html(batch2, include_units=True),
     }
 
     html_content = template.render(context)

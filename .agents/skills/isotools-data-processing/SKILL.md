@@ -206,7 +206,7 @@ qc_log.save_shewhart_html("USGS35", "USGS35_Shewhart.html", offline=True)
 
 ## Agent Guardrails & Best Practices
 
-1. **Non-Destructive Integrity:** Never mutate raw columns in `batch.data` or `batch.replicates`. All corrections must proceed through standard `Batch` methods (`apply_blank_correction`, `apply_drift_correction`, etc.).
+1. **Non-Destructive Integrity:** Never mutate raw columns in `batch.data_view` or `batch.replicates`. All corrections must proceed through standard `Batch` methods (`apply_blank_correction`, `apply_drift_correction`, etc.).
 2. **Never Blindly Apply Corrections:** Always check `check_drift()` and `check_linearity()` before applying drift or linearity corrections. If $p \ge 0.05$ or $R^2 \approx 0$, applying a correction injects artificial noise rather than removing a physical trend.
 3. **Use Unrounded Data for Downstream Math:** When computing custom metrics or passing data to external scientific libraries, use `batch.get_report(round_decimals=None)` and `batch.get_qaqc(round_decimals=None)` to avoid cumulative rounding errors.
 4. **Mathematical Formatting in Summaries:** When reporting math formulas in Markdown artifacts, place display math `$$` on dedicated lines with blank lines above and below. Use `\text{...}` instead of `\mathrm{...}` for non-ASCII units (`\text{‰}`).

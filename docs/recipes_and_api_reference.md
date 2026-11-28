@@ -179,15 +179,15 @@ for batch_file in ["run_week1.xlsx", "run_week2.xlsx", "run_week3.xlsx"]:
 
 # Inspect historical performance of USGS35
 history = qc_log.get_control_history("USGS35", target_column="d15n")
-print(history[["batch_id", "corrected_d15n", "bias", "en_score", "within_unc"]])
+print(history[["filename", "acquisition_date", "measured_value", "bias", "en_score", "within_unc"]])
 
 # Generate Matplotlib Shewhart Chart (+/- 2s warning and +/- 3s action limits)
 ax = qc_log.plot_shewhart("USGS35", target_column="d15n")
 
 # Export Standalone Interactive HTML Shewhart Dashboard
 qc_log.save_shewhart_html(
-    control_name="USGS35",
-    output_path="USGS35_Shewhart_Dashboard.html",
+    standard_name="USGS35",
+    filepath="USGS35_Shewhart_Dashboard.html",
     target_column="d15n",
     offline=True,
 )
@@ -203,17 +203,19 @@ The primary object representing an analytical sequence.
 
 | Method / Property | Arguments | Description |
 | :--- | :--- | :--- |
-| `Batch(...)` | `filepath`, `config=NITROGEN`, `sheet_name=0`, `exclude_rows=None` | Initializes and cleans the dataset via `IsodatReader`. |
+| `Batch(...)` | `filepath`, `config`, `sheet_name=0` | Initializes and cleans the dataset via `IsodatReader`. |
 | `set_anchors(names)` | `List[str \| ReferenceMaterial]` | Registers standards used to fit the calibration curve. |
 | `set_controls(names)` | `List[str \| ReferenceMaterial]` | Registers standards used for QC accuracy/trueness verification. |
 | `set_drift_monitors(names)` | `List[str \| ReferenceMaterial]` | Registers standards used to monitor instrumental drift. |
-| `exclude_rows(rows)` | `List[int]` | Excludes specific injection row numbers from all calculations. |
-| `exclude_first_injections(n_skip)` | `int` | Automatically excludes the first $k$ injections of each contiguous vial run. |
+| `exclude_rows(row_ids)` | `List[int]` | Excludes specific injection row numbers from all calculations. |
+| `include_rows(row_ids)` | `List[int]` | Re-includes previously excluded injection row numbers and recomputes. |
+| `reset_exclusions()` | — | Clears all row exclusions and recomputes the pipeline. |
+| `exclude_first_injections(n_skip)` | `int` | Automatically excludes the first $k$ physical injections of each contiguous vial run. |
 | `apply_memory_correction(...)` | `coefficients=None`, `max_injections=3` | Applies Gröning carryover correction. Auto-estimates or uses manual coefficients. |
 | `apply_blank_correction(...)` | `blank_identifier="bco cap"`, `area_column=None` | Subtracts blank mass-balance contribution from area and delta values. |
-| `check_linearity(...)` | `substance_name=None`, `area_column=None` | Runs OLS regression of delta vs peak area/amplitude. |
-| `apply_linearity_correction(...)` | `substance_name=None`, `slope=None` | Incurs peak-size linearity correction relative to $A_{\text{ref}}$. |
-| `check_drift(...)` | `use_working=True` | Evaluates linear drift rate (‰ per row) for registered drift monitors. |
+| `check_linearity(...)` | `substance_name=None`, `area_column=None`, `use_working=True` | Runs OLS regression of delta vs peak area/amplitude. |
+| `apply_linearity_correction(...)` | `slope=None`, `substance_name=None`, `area_ref=None`, `area_column=None`, `slope_std_err=0.0` | Applies peak-size linearity correction relative to $A_{\text{ref}}$. |
+| `check_drift(...)` | `use_working=False` | Evaluates linear drift rate (‰ per row) for registered drift monitors. |
 | `apply_drift_correction(monitor_name)` | `str` | Subtracts linear drift slope based on the specified drift monitor. |
 | `calibrate_elemental_composition(...)` | `standards=None`, `area_column=None` | Calibrates elemental weight percent (`%C`, `%N`) using sample weight (`Amount`). |
 | `join_metadata(...)` | `metadata`, `on="sample_name"` | Joins external DataFrame or CSV/Excel metadata to replicates and summary reports. |
@@ -249,9 +251,9 @@ Manages longitudinal laboratory QA/QC tracking.
 | :--- | :--- | :--- |
 | `QualityControlLog(csv_path)` | `str` | Initializes or loads the historical CSV control database. |
 | `record_batch(batch)` | `Batch` | Appends all Control standard measurements from a processed batch. |
-| `get_control_history(...)` | `control_name`, `target_column=None` | Returns historical DataFrame of measurements for a control standard. |
-| `plot_shewhart(...)` | `control_name`, `target_column=None` | Plots a Matplotlib Shewhart chart with $\pm 2s$ warning and $\pm 3s$ action limits. |
-| `save_shewhart_html(...)` | `control_name`, `output_path`, `offline=False` | Exports a standalone interactive Plotly HTML Shewhart dashboard. |
+| `get_control_history(...)` | `standard_name`, `target_column=None` | Returns historical DataFrame of measurements for a control standard. |
+| `plot_shewhart(...)` | `standard_name`, `target_column=None` | Plots a Matplotlib Shewhart chart with $\pm 2s$ warning and $\pm 3s$ action limits. |
+| `save_shewhart_html(...)` | `standard_name`, `filepath`, `target_column=None`, `offline=False` | Exports a standalone interactive Plotly HTML Shewhart dashboard. |
 
 ---
 

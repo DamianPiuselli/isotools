@@ -21,8 +21,9 @@ def dummy_linearity_file(tmp_path):
     slope = -0.0041
     area_ref = 100.0
 
+    rng = np.random.default_rng(42)
     for idx, area in enumerate(areas, start=1):
-        raw_d13c = base_delta + slope * (area - area_ref) + np.random.normal(0, 0.02)
+        raw_d13c = base_delta + slope * (area - area_ref) + rng.normal(0, 0.02)
         rows.append(
             {
                 "Row": idx,
@@ -116,3 +117,35 @@ def test_linearity_parameters_export(dummy_linearity_file, tmp_path):
     params_df = pd.read_excel(export_path, sheet_name="Parameters", index_col=0)
     assert bool(params_df.loc["Linearity Correction Applied", "Value"]) is True
     assert float(params_df.loc["Linearity Slope", "Value"]) == pytest.approx(-0.0041)
+
+
+def test_linearity_canonical_grouping_and_manual_slope_uncertainty(tmp_path):
+    """
+    Verify check_linearity unifies standard aliases under canonical names and
+    transferred manual slopes do not borrow current-run regression CI/p-value.
+    """
+    file_path = tmp_path / "alias_linearity.xlsx"
+    df = pd.DataFrame([
+        {"Row": 1, "Identifier 1": "Acetanilide", "Peak Nr": 3, "d 13C/12C": -29.0, "Area 44": 20.0},
+        {"Row": 2, "Identifier 1": "Acetanilida", "Peak Nr": 3, "d 13C/12C": -29.4, "Area 44": 60.0},
+        {"Row": 3, "Identifier 1": "Acetanilide", "Peak Nr": 3, "d 13C/12C": -29.8, "Area 44": 100.0},
+        {"Row": 4, "Identifier 1": "USGS40", "Peak Nr": 3, "d 13C/12C": -26.39, "Area 44": 50.0},
+    ])
+    df.to_excel(file_path, index=False)
+
+    batch = Batch(str(file_path), CARBON_13C)
+    batch.set_controls(["Acetanilide_C"])
+    stats = batch.check_linearity("Acetanilide")
+    assert list(stats.index) == ["Acetanilide_C"]
+    assert stats.loc["Acetanilide_C", "n"] == 3
+
+    batch.apply_linearity_correction(
+        slope=-0.005,
+        substance_name="Acetanilide_C",
+        area_ref=50.0,
+        slope_std_err=0.001,
+    )
+    assert batch.linearity_std_err == pytest.approx(0.001)
+    assert batch.linearity_ci95 is None
+    assert batch.linearity_p_value is None
+    assert batch.linearity_r2 is None

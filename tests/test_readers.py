@@ -104,3 +104,26 @@ def test_reader_first_match_deduplication(mock_read_excel):
     assert list(df.columns).count("d2h") == 1
     assert isinstance(df["d2h"], pd.Series)
     assert df.iloc[0]["d2h"] == pytest.approx(-0.5)
+
+
+@patch("pandas.read_excel")
+def test_reader_coerces_string_dtype_numeric_columns(mock_read_excel):
+    """Verify pandas StringDtype numeric columns (including Row and Peak Nr) are coerced cleanly."""
+    raw_df = pd.DataFrame({
+        "Row": pd.Series(["1", "2"], dtype="string"),
+        "Identifier 1": pd.Series(["Mar_H", "S1"], dtype="string"),
+        "Peak Nr": pd.Series(["3", "3"], dtype="string"),
+        "d 3H2/2H2": pd.Series(["-0.5", "bad_val"], dtype="string"),
+        "Ampl 2": pd.Series(["2500", "2400"], dtype="string"),
+    })
+    mock_read_excel.return_value = raw_df
+
+    reader = IsodatReader(WATER_H)
+    df = reader.read("dummy_string_dtype.xls")
+
+    assert len(df) == 2
+    assert pd.api.types.is_numeric_dtype(df["row"])
+    assert pd.api.types.is_numeric_dtype(df["d2h"])
+    assert pd.api.types.is_numeric_dtype(df["amp_2"])
+    assert df["d2h"].iloc[0] == pytest.approx(-0.5)
+    assert pd.isna(df["d2h"].iloc[1])

@@ -10,7 +10,9 @@
     <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
     {% endif %}
     <style>
+        {% if not plotly_js_inline %}
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        {% endif %}
         
         :root {
             --primary: #2563eb;
@@ -351,10 +353,14 @@
         {% endif %}
     </summary>
     {% if alerts %}
+    {% set has_system = 'system' in alerts[0] %}
     <div class="table-container">
         <table class="table">
             <thead>
                 <tr>
+                    {% if has_system %}
+                    <th style="width: 18%;">System</th>
+                    {% endif %}
                     <th style="width: 10%;">Row</th>
                     <th style="width: 25%;">Sample Identifier</th>
                     <th>Diagnostic Reason / Recommendation</th>
@@ -363,6 +369,9 @@
             <tbody>
                 {% for alert in alerts %}
                 <tr>
+                    {% if has_system %}
+                    <td>{{ alert.system }}</td>
+                    {% endif %}
                     <td><strong>{{ alert.row }}</strong></td>
                     <td>{{ alert.sample_name }}</td>
                     <td>{{ alert.reason }}</td>

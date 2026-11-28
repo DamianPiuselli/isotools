@@ -6,6 +6,7 @@ import pandas as pd
 
 from isotools import (
     Batch,
+    CARBON_13C,
     NITROGEN,
     WATER_H,
     WATER_O,
@@ -40,7 +41,7 @@ def test_save_html_report(mock_reader_cls, tmp_path):
     assert "NITROGEN" in content or "Nitrogen" in content
     assert "plotly-2.35.2.min.js" in content
     assert "Drift Analysis" in content
-    assert "Drift Correction Applied" in content
+    assert "No Drift Correction Applied" in content
     assert "Calibration Curve" in content
     assert "Unknown1" in content
 
@@ -148,3 +149,95 @@ def test_generate_dual_isotope_html_report(mock_reader_cls, tmp_path):
     content = report_path.read_text(encoding="utf-8")
     assert "Dual Isotope" in content
     assert "Sample1" in content
+
+
+@patch("isotools.core.IsodatReader")
+def test_offline_html_report_and_qaqc_header(mock_reader_cls, tmp_path):
+    """Verify offline=True avoids external URLs, escapes script tags, and formats QA/QC header."""
+    data = {
+        "row": [1, 2, 3, 4, 5, 6],
+        "sample_name": ["USGS32", "USGS32", "USGS34", "USGS34", "USGS35", "USGS35"],
+        "peak_nr": [2] * 6,
+        "d15n": [180.0, 180.0, -1.8, -1.8, 2.7, 2.75],
+        "amp_28": [1000.0] * 6,
+        "area_28": [20.0] * 6,
+    }
+    mock_reader_cls.return_value.read.return_value = pd.DataFrame(data)
+
+    batch = Batch("dummy.xls", config=NITROGEN)
+    batch.set_anchors(["USGS32", "USGS34"])
+    batch.set_controls(["USGS35"])
+    batch.apply_linearity_correction(slope=-0.01, area_ref=20.0, area_column="amp_28")
+    batch.process(TwoPointLinear())
+
+    report_path = tmp_path / "offline_report.html"
+    batch.save_html_report(str(report_path), offline=True)
+    content = report_path.read_text(encoding="utf-8")
+
+    assert '<script src="https://cdn.plot.ly/' not in content
+    assert "Plotly.newPlot" in content
+    assert "fonts.googleapis.com" not in content
+    assert "<th>Sample Identifier</th>" in content
+    assert "<th>index</th>" not in content
+    assert "Linearity Dependence" in content
+    assert "amp_28" in content
+
+
+@patch("isotools.core.IsodatReader")
+def test_dual_isotope_unprocessed_and_cn_metadata(mock_reader_cls, tmp_path):
+    """
+    Verify dual report handles unprocessed batches without crashing, preserves unmatched
+    samples via outer join, avoids duplicate shared metadata, and shows System on alerts.
+    """
+    df_c = pd.DataFrame({
+        "row": [1, 2, 3, 4],
+        "sample_name": ["USGS40", "USGS40", "S_Both", "S_CarbonOnly"],
+        "peak_nr": [3] * 4,
+        "d13c": [-26.39, -26.39, -20.0, -25.0],
+        "amp_44": [2000.0] * 4,
+    })
+    df_n = pd.DataFrame({
+        "row": [1, 2, 3, 4],
+        "sample_name": ["USGS40", "USGS40", "S_Both", "S_NitrogenOnly"],
+        "peak_nr": [2] * 4,
+        "d15n": [-4.52, -4.52, 5.0, 8.0],
+        "amp_28": [2000.0] * 4,
+    })
+
+    mock_reader_cls.return_value.read.side_effect = [df_c.copy(), df_n.copy()]
+    unproc_c = Batch("c.xls", config=CARBON_13C)
+    unproc_n = Batch("n.xls", config=NITROGEN)
+    unproc_path = tmp_path / "dual_unprocessed.html"
+    generate_dual_isotope_html_report(unproc_c, unproc_n, str(unproc_path))
+    unproc_html = unproc_path.read_text(encoding="utf-8")
+    assert "Pending Processing" in unproc_html
+    assert "Batches not yet processed" in unproc_html
+
+    mock_reader_cls.return_value.read.side_effect = [df_c.copy(), df_n.copy()]
+    proc_c = Batch("c.xls", config=CARBON_13C)
+    proc_c.set_anchors(["USGS40"])
+    proc_c.process(SinglePointOffset())
+
+    proc_n = Batch("n.xls", config=NITROGEN)
+    proc_n.set_anchors(["USGS40"])
+    proc_n.process(SinglePointOffset())
+
+    meta = pd.DataFrame({
+        "sample_name": ["S_Both", "S_CarbonOnly", "S_NitrogenOnly"],
+        "Site": ["Patagonia", "Pampa", "Andes"],
+    })
+    proc_c.join_metadata(meta)
+    proc_n.join_metadata(meta)
+
+    dual_path = tmp_path / "dual_cn.html"
+    generate_dual_isotope_html_report(proc_c, proc_n, str(dual_path), title="Dual CN")
+    dual_html = dual_path.read_text(encoding="utf-8")
+
+    assert "Meteoric Water Line" not in dual_html
+    assert "Dual Isotope Relationship Plot" in dual_html
+    assert "System</th>" in dual_html
+    assert "S_CarbonOnly" in dual_html
+    assert "S_NitrogenOnly" in dual_html
+    assert "Site_d13c" not in dual_html
+    assert "Site_d15n" not in dual_html
+    assert "<th>Site</th>" in dual_html

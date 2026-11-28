@@ -152,6 +152,14 @@ def test_batch_outlier_exclusion(mock_read, mock_isodat_file):
 
     assert "Unknown" not in batch.report.index
 
+    batch.include_rows([5])
+    batch.process(TwoPointLinear())
+    assert "Unknown" in batch.report.index
+
+    batch.exclude_rows([5])
+    batch.reset_exclusions()
+    assert not batch.replicates["excluded"].any()
+
 
 @patch("isotools.utils.readers.pd.read_excel")
 def test_batch_plot_calibration(mock_read, mock_isodat_file):
@@ -356,3 +364,50 @@ def test_single_replicate_uncertainty_fallback(mock_read):
         else ""
     )
     assert "Single Replicate (n=1)" not in reasons2
+
+
+@patch("isotools.utils.readers.pd.read_excel")
+def test_canonical_alerts_anchor_range_skip_and_mixed_matrix_response(mock_read):
+    """
+    Verify detect_outliers groups aliased replicates, skips registered anchors in absolute_range,
+    evaluates Area/Amount per group for mixed matrices, and protects core columns in join_metadata.
+    """
+    data = {
+        "Row": [1, 2, 3, 4, 5, 6, 7],
+        "Identifier 1": ["USGS32", "USGS-32", "USGS34", "USGS-34", "Soil_A", "Soil_A", "MissingPeak"],
+        "Peak Nr": [2, 2, 2, 2, 2, 2, 1],
+        "Amount": [1.0, 1.0, 1.0, 1.0, 5.0, 5.0, 5.0],
+        "Area 28": [13.85, 13.85, 13.85, 13.85, 5.0, 5.0, 5.0],
+        "Ampl 28": [1500.0, 1500.0, 1500.0, 1500.0, 1500.0, 1500.0, 1500.0],
+        "d 15N/14N": [180.0, 180.1, -1.8, -1.85, 4.0, 4.1, 0.0],
+    }
+    mock_read.return_value = pd.DataFrame(data)
+    batch = Batch("dummy.xls", config=NITROGEN)
+    batch.set_anchors(["USGS32", "USGS34"])
+    batch.process(TwoPointLinear())
+
+    alerts = batch.alerts
+    # USGS32 (+180 ‰) is an anchor so must NOT trigger range alert; aliased replicates must NOT trigger n=1
+    assert not any("outside expected range" in r for r in alerts["reason"])
+    assert not any("Single Replicate" in r for r in alerts["reason"])
+    # High-%N standard (response 13.85) vs Soil_A (response 1.0) must NOT trigger Abnormal Area/Amount
+    assert not any("Abnormal Area/Amount Ratio" in r for r in alerts["reason"])
+
+    # Missing peak alert cleared when excluded and restored on include_rows
+    assert 7 in alerts["row"].values
+    batch.exclude_rows([7])
+    assert 7 not in batch.alerts["row"].values
+    batch.include_rows([7])
+    assert 7 in batch.alerts["row"].values
+
+    # join_metadata protects core columns and cleans up old metadata columns on re-join
+    meta1 = pd.DataFrame({"sample_name": ["Soil_A"], "Site": ["Pampa"], "d15n": [999.0]})
+    with pytest.warns(UserWarning, match="collide with core analytical columns"):
+        batch.join_metadata(meta1)
+    assert "Site" in batch.replicates.columns
+    assert batch.replicates.loc[batch.replicates["sample_name"] == "Soil_A", "d15n"].iloc[0] == 4.0
+
+    meta2 = pd.DataFrame({"sample_name": ["Soil_A"], "Region": ["Patagonia"]})
+    batch.join_metadata(meta2)
+    assert "Site" not in batch.replicates.columns
+    assert "Region" in batch.replicates.columns
