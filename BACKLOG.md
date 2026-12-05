@@ -61,7 +61,7 @@ Roadmap for evolving **isotools** from a single-lab CF-IRMS toolkit (`v0.1.0`) i
   - *Scope:* Spec in `docs/specs/`; implement `isotools/metrology/uncertainty.py` with Welch-Satterthwaite effective degrees of freedom ($\nu_{\text{eff}}$), coverage factor ($k$), and `expanded_uncertainty` ($U$) alongside `combined_uncertainty` ($u_c$); GUM-S1 vectorized Monte Carlo engine over `CorrectionStage` + `CalibrationStrategy`; Nordtest top-down uncertainty from `QualityControlLog`.
   - *Acceptance:* Analytical GUM / GUM-S1 reference checks pass; `tests/golden/` core `u_c` unchanged; `make check` passes.
 
-- [ ] **PR 3.2 — Sampling, Homogeneity ANOVA & Classical Outlier Tests** (`feat/homogeneity-and-outliers`)
+- [x] **PR 3.2 — Sampling, Homogeneity ANOVA & Classical Outlier Tests** (`feat/homogeneity-and-outliers`)
   - *Depends on:* Phase 0 *(can run in parallel with PR 3.1 and PR 3.3)*
   - *Scope:* Spec in `docs/specs/`; implement `isotools/metrology/homogeneity.py` with ISO 13528 / Fearn-Thompson one-way ANOVA ($s_w$, $s_{\text{bb}}$, $u_{\text{bb}}$), $u_{\text{sampling}}$ combination helper, and Cochran's, Grubbs', and Dixon's statistical outlier tests.
   - *Acceptance:* Matches ISO 13528 worked numerical examples; `make check` passes.

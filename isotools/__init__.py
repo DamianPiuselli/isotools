@@ -15,11 +15,18 @@ from .core import Batch
 # 2. Data Models
 # Necessary for defining new standards or understanding the data structure.
 from .metrology import (
+    HomogeneityResult,
+    OutlierTestResult,
     TopDownUncertaintyResult,
+    cochran_test,
+    combine_sampling_uncertainty,
     compute_batch_expanded_uncertainty,
     compute_top_down_uncertainty,
     coverage_factor,
+    dixon_q_test,
+    grubbs_test,
     propagate_monte_carlo,
+    test_homogeneity_anova,
     welch_satterthwaite,
 )
 from .models import ReferenceMaterial
@@ -146,11 +153,18 @@ __all__ = [
     "CorrectionStage",
     "PerturbationParam",
     "TopDownUncertaintyResult",
+    "HomogeneityResult",
+    "OutlierTestResult",
     "welch_satterthwaite",
     "coverage_factor",
     "compute_batch_expanded_uncertainty",
     "propagate_monte_carlo",
     "compute_top_down_uncertainty",
+    "test_homogeneity_anova",
+    "combine_sampling_uncertainty",
+    "cochran_test",
+    "grubbs_test",
+    "dixon_q_test",
     "MemoryStage",
     "BlankStage",
     "IndirectBlankStage",
