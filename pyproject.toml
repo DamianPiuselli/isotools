@@ -39,7 +39,7 @@ dev = [
 ]
 
 [tool.setuptools]
-packages = ["isotools", "isotools.profiles", "isotools.readers", "isotools.reporting", "isotools.strategies", "isotools.utils"]
+packages = ["isotools", "isotools.pipeline", "isotools.profiles", "isotools.readers", "isotools.reporting", "isotools.strategies", "isotools.utils"]
 package-data = { "isotools.reporting" = ["templates/*.html"] }
 
 [tool.ruff]
@@ -64,11 +64,6 @@ module = [
 ]
 disallow_untyped_defs = true
 no_implicit_optional = true
-
-# Legacy monolith scheduled for modular extraction in PR 2.1
-[[tool.mypy.overrides]]
-module = "isotools.core"
-ignore_errors = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

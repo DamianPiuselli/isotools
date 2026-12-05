@@ -37,7 +37,7 @@ Roadmap for evolving **isotools** from a single-lab CF-IRMS toolkit (`v0.1.0`) i
 
 ## Step 2: Modular Pipeline & Expanded Pre-Calibration / Calibration Methods
 
-- [ ] **PR 2.1 — Extract Composable Pipeline Stages** (`refactor/pipeline-stages`)
+- [x] **PR 2.1 — Extract Composable Pipeline Stages** (`refactor/pipeline-stages`)
   - *Depends on:* PR 1.2
   - *Scope:* Spec in `docs/specs/`; define `CorrectionStage` protocol (`fit`, `apply`, `export_params`, `apply_with_params`) under `isotools/pipeline/`; extract `MemoryStage`, `BlankStage`, `LinearityStage`, and `DriftStage` from `isotools/core.py`; remove `isotools.core` `mypy` override once clean.
   - *Acceptance:* All `tests/golden/` outputs match within `1e-12`; `Batch` delegates cleanly while preserving v0.x public methods; `make check` passes.

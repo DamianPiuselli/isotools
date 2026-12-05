@@ -15,6 +15,7 @@ from .core import Batch
 # 2. Data Models
 # Necessary for defining new standards or understanding the data structure.
 from .models import ReferenceMaterial
+from .pipeline import BlankStage, CorrectionStage, DriftStage, LinearityStage, MemoryStage, PerturbationParam
 from .profiles import LabProfile, SystemProfileOverride
 from .qaqc_log import QualityControlLog
 from .readers import BaseReader, CsvReader, DataFrameReader, IsodatReader
@@ -115,6 +116,12 @@ __all__ = [
     "ReferenceMaterial",
     "SystemConfig",
     "make_peak_filter",
+    "CorrectionStage",
+    "PerturbationParam",
+    "MemoryStage",
+    "BlankStage",
+    "LinearityStage",
+    "DriftStage",
     "NITROGEN",
     "WATER_H",
     "WATER_O",

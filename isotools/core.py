@@ -9,7 +9,7 @@ import os
 import re
 import warnings
 from datetime import datetime as dt
-from typing import Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -19,6 +19,14 @@ from .config import SystemConfig
 from .diagnostics import detect_batch_outliers
 from .elemental import attach_elemental_to_summary, execute_elemental_calibration
 from .models import ReferenceMaterial
+from .pipeline import (
+    BlankStage,
+    CorrectionStage,
+    DriftStage,
+    LinearityStage,
+    MemoryStage,
+    PerturbationParam,
+)
 from .plotting import plot_batch_calibration, plot_batch_drift
 from .profiles import LabProfile
 from .readers import BaseReader, CsvReader, DataFrameReader, IsodatReader
@@ -26,7 +34,6 @@ from .reporting.excel import export_batch_to_excel
 from .reporting.html import generate_html_report
 from .standards import get_standard
 from .strategies.abstract import CalibrationStrategy
-from .utils.kragten import propagate_kragten
 
 
 class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-methods
@@ -111,17 +118,16 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         self.anchors: Dict[str, ReferenceMaterial] = {}
         self.controls: Dict[str, ReferenceMaterial] = {}
         self.drift_monitors: Dict[str, ReferenceMaterial] = {}
+        self.stages: Dict[str, CorrectionStage] = {}
 
         # Stage 0b: Memory (carryover) correction state
         self.memory_correction_applied: bool = False
         self.memory_coefficients: Optional[List[float]] = None
-        self.memory_info: Optional[Dict] = None
-        self._memory_params: Optional[Dict] = None
+        self.memory_info: Optional[Dict[str, Any]] = None
 
         # Stage 1: Blank correction state
         self.blank_correction_applied: bool = False
-        self.blank_info: Optional[Dict] = None
-        self._blank_params: Optional[Dict] = None
+        self.blank_info: Optional[Dict[str, Any]] = None
 
         # Stage 2: Linearity correction state
         self.linearity_correction_applied: bool = False
@@ -134,8 +140,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         self.linearity_area_ref: Optional[float] = None
         self.linearity_is_direct: bool = False
         self.linearity_source: Optional[str] = None
-        self.linearity_info: Optional[Dict] = None
-        self._linearity_params: Optional[Dict] = None
+        self.linearity_info: Optional[Dict[str, Any]] = None
 
         # Stage 3: Drift correction state
         self.drift_correction_applied: bool = False
@@ -145,13 +150,12 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         self.drift_ci95: Optional[float] = None
         self.drift_p_value: Optional[float] = None
         self.drift_r2: Optional[float] = None
-        self.drift_info: Optional[Dict] = None
-        self._drift_params: Optional[Dict] = None
+        self.drift_info: Optional[Dict[str, Any]] = None
 
         # Stage 4b: Elemental composition calibration state
         self.elemental_calibration_applied: bool = False
-        self.elemental_info: Optional[Dict] = None
-        self._elemental_params: Optional[Dict] = None
+        self.elemental_info: Optional[Dict[str, Any]] = None
+        self._elemental_params: Optional[Dict[str, Any]] = None
 
         # External sample metadata state
         self.metadata: Optional[pd.DataFrame] = None
@@ -261,9 +265,12 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
     def is_blank_mask(self, df: pd.DataFrame) -> pd.Series:
         """Returns a boolean Series marking rows that match the active blank identifier."""
-        if not self.blank_correction_applied or not self._blank_params or "sample_name" not in df.columns:
+        blank_stage = self.stages.get("blank")
+        if isinstance(blank_stage, BlankStage):
+            return blank_stage.is_blank_mask(df)
+        if not self.blank_correction_applied or not self.blank_info or "sample_name" not in df.columns:
             return pd.Series(False, index=df.index)
-        blank_id = str(self._blank_params.get("blank_identifier", "")).strip().lower()
+        blank_id = str(self.blank_info.get("identifier", "")).strip().lower()
         if not blank_id:
             return pd.Series(False, index=df.index)
         return df["sample_name"].astype(str).str.strip().str.lower() == blank_id
@@ -367,89 +374,60 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         if rows_to_exclude:
             self.exclude_rows(rows_to_exclude)
 
-    def _apply_stage_safely(self, flag_attr: str, params_attr: str, apply_fn: Callable[[], None]):
-        """Applies a pre-calibration stage with automatic state rollback on failure."""
-        prev_applied = getattr(self, flag_attr)
-        prev_params = getattr(self, params_attr)
-        apply_fn()
+    def add_stage(self, stage: CorrectionStage) -> None:
+        """Registers a pre-calibration CorrectionStage and recomputes working values with rollback on failure."""
+        had_prev = stage.name in self.stages
+        prev_stage = self.stages.get(stage.name)
+        self.stages[stage.name] = stage
         try:
             self._recompute_working_values()
         except Exception:
-            setattr(self, flag_attr, prev_applied)
-            setattr(self, params_attr, prev_params)
+            if had_prev and prev_stage is not None:
+                self.stages[stage.name] = prev_stage
+            else:
+                self.stages.pop(stage.name, None)
+                stage.clear_batch_state(self)
             self._recompute_working_values()
             raise
 
-    def _clear_inactive_stage_columns(self):
-        """Removes stale intermediate columns for any inactive pre-calibration stages."""
-        drop_cols = []
-        if not self.memory_correction_applied:
-            drop_cols.append("d_memory_corrected")
-            self.memory_coefficients = None
-            self.memory_info = None
-        if not self.blank_correction_applied:
-            drop_cols.extend(["area_net", "d_blank_corrected"])
-            self.blank_info = None
-        if not self.linearity_correction_applied:
-            drop_cols.extend(["pre_linearity_working_value", "d_linearity_corrected"])
-            self.linearity_slope = None
-            self.linearity_std_err = None
-            self.linearity_ci95 = None
-            self.linearity_p_value = None
-            self.linearity_r2 = None
-            self.linearity_substance_used = None
-            self.linearity_area_ref = None
-            self.linearity_is_direct = False
-            self.linearity_source = None
-            self.linearity_info = None
-        if not self.drift_correction_applied:
-            drop_cols.extend(["pre_drift_working_value", "d_drift_corrected"])
-            self.drift_monitor_used = None
-            self.drift_slope = None
-            self.drift_std_err = None
-            self.drift_ci95 = None
-            self.drift_p_value = None
-            self.drift_r2 = None
-            self.drift_info = None
+    def remove_stage(self, name: str) -> None:
+        """Removes a registered CorrectionStage by name, clears its columns/state, and recomputes."""
+        stage = self.stages.pop(name, None)
+        if stage is not None:
+            stage.clear_batch_state(self)
+        self._recompute_working_values()
 
-        existing_drop = [c for c in drop_cols if c in self.replicates.columns]
-        if existing_drop:
-            self.replicates = self.replicates.drop(columns=existing_drop)
-
-    def _recompute_working_values(self):
+    def _recompute_working_values(self) -> None:
         """
         Executes all active pre-calibration corrections in the strict CF-IRMS order of operations:
             0. Reset working_value from raw target_column
-            0b. Memory / Carryover Correction (Liquid Water)
-            1. Blank Correction (Mass Balance)
-            2. Linearity Correction (Peak Size / Signal Intensity)
-            3. Drift Correction (Temporal / Sequence Position)
+            0b. Memory / Carryover Correction (order 10)
+            1. Blank Correction (order 20)
+            2. Linearity Correction (order 30)
+            3. Drift Correction (order 40)
             4. Refresh diagnostics and invalidate calibration summary
         """
         self.replicates["working_value"] = self.replicates[self.config.target_column].copy()
-        self._clear_inactive_stage_columns()
 
-        # 0b. Stage 0b: Sample-to-Sample Memory Correction
-        if self.memory_correction_applied and isinstance(self._memory_params, dict):
-            self._execute_memory_stage(**self._memory_params)
+        for stage_name, stage_cls in (
+            ("memory", MemoryStage),
+            ("blank", BlankStage),
+            ("linearity", LinearityStage),
+            ("drift", DriftStage),
+        ):
+            if stage_name not in self.stages:
+                stage_cls.clear_batch_state(self)
 
-        # 1. Stage 1: Mass-Balance Blank Correction
-        if self.blank_correction_applied and isinstance(self._blank_params, dict):
-            self._execute_blank_stage(**self._blank_params)
+        for stage in sorted(self.stages.values(), key=lambda s: s.order):
+            stage.fit(self)
+            stage.apply(self)
+            stage.sync_batch_state(self)
 
-        # 2. Stage 2: Signal Intensity / Peak Area Linearity Correction
-        if self.linearity_correction_applied and isinstance(self._linearity_params, dict):
-            self._execute_linearity_stage(**self._linearity_params)
-
-        # 3. Stage 3: Temporal Sequence Drift Correction
-        if self.drift_correction_applied and isinstance(self._drift_params, dict):
-            self._execute_drift_stage(**self._drift_params)
-
-        # 3b. Stage 4b: Recompute Elemental Composition if active
+        # Stage 4b: Recompute Elemental Composition if active
         if self.elemental_calibration_applied and self._elemental_params is not None:
             self._execute_elemental_stage(**self._elemental_params)
 
-        # 4. Invalidate calibration summary and refresh outlier diagnostics
+        # Invalidate calibration summary and refresh outlier diagnostics
         self.summary = None
         self.detect_outliers()
 
@@ -508,125 +486,12 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
     # --- Stage 0b: Memory / Carryover Correction ---
 
-    def apply_memory_correction(self, coefficients: Optional[List[float]] = None, max_injections: int = 3):
+    def apply_memory_correction(self, coefficients: Optional[List[float]] = None, max_injections: int = 3) -> None:
         """
         Applies sample-to-sample memory (carryover) correction across contiguous vial blocks
         (Stage 0b of CF-IRMS pipeline, following Gröning 2011/2018 & van Geldern & Barth 2012).
-
-        Formula for injection j (0-indexed within new vial block i) following vial block i-1:
-            d_corr = d_meas + (m_j / (1 - m_j)) * (d_meas - d_prev_vial_final)
-
-        Args:
-            coefficients: List of memory fractions [m_1, m_2, ...] for the 1st, 2nd, ...
-                injections of each new vial block. If None, automatically estimated from
-                transitions between consecutive blocks with large isotopic step changes.
-            max_injections: Number of initial injections per block to estimate when
-                coefficients is None (default 3).
         """
-        if coefficients is not None:
-            for c in coefficients:
-                c_val = float(c)
-                if not 0.0 <= c_val < 1.0:
-                    raise ValueError(f"Memory coefficients must satisfy 0.0 <= m_j < 1.0 (got {c}).")
-
-        def _enable_memory():
-            self._memory_params = {
-                "coefficients": coefficients,
-                "max_injections": max_injections,
-            }
-            self.memory_correction_applied = True
-
-        self._apply_stage_safely("memory_correction_applied", "_memory_params", _enable_memory)
-
-    def _estimate_memory_coefficients(self, all_sorted: pd.DataFrame, max_injections: int = 3) -> List[float]:
-        """
-        Estimates memory coefficients [m_1, m_2, ...] from contiguous vial transitions
-        where the step change |d_curr_final - d_prev_final| is significant
-        and the block has at least max_injections + 1 replicates.
-        """
-        block_keys = all_sorted["sample_name"].apply(self._get_group_name)
-        block_ids = (block_keys != block_keys.shift()).cumsum()
-        blocks = [group for _, group in all_sorted.groupby(block_ids)]
-        min_step = max(5.0, 15.0 * self.config.method_precision)
-
-        coeff_samples: List[List[float]] = [[] for _ in range(max_injections)]
-        for idx in range(1, len(blocks)):
-            prev_blk = blocks[idx - 1]
-            curr_blk = blocks[idx]
-            if len(curr_blk) <= max_injections:
-                continue
-
-            prev_valid = prev_blk[~prev_blk["excluded"]]
-            curr_valid = curr_blk[~curr_blk["excluded"]]
-            if prev_valid.empty or curr_valid.empty:
-                continue
-
-            # Asymptotic true/final value of previous and current blocks (mean of last 2 valid injections)
-            prev_final = float(prev_valid["working_value"].iloc[-2:].mean())
-            curr_final = float(curr_valid["working_value"].iloc[-2:].mean())
-            step = curr_final - prev_final
-            if abs(step) < min_step:
-                continue
-
-            for j in range(max_injections):
-                if bool(curr_blk["excluded"].iloc[j]):
-                    continue
-                meas_j = float(curr_blk["working_value"].iloc[j])
-                # m_j = (curr_final - meas_j) / (curr_final - prev_final)
-                m_j = (curr_final - meas_j) / step
-                if 0.0 <= m_j < 0.8:
-                    coeff_samples[j].append(m_j)
-
-        estimated = []
-        for j in range(max_injections):
-            if coeff_samples[j]:
-                estimated.append(round(float(np.median(coeff_samples[j])), 4))
-            else:
-                estimated.append(0.0)
-        return estimated
-
-    def _execute_memory_stage(self, coefficients: Optional[List[float]] = None, max_injections: int = 3):
-        """Internal execution of Stage 0b (Memory Correction) on raw working_value."""
-        if self.replicates.empty:
-            return
-
-        all_sorted = self.replicates.sort_values("row").copy()
-
-        is_auto = coefficients is None
-        if is_auto:
-            coeffs = self._estimate_memory_coefficients(all_sorted, max_injections)
-        else:
-            coeffs = [float(c) for c in coefficients]
-
-        block_keys = all_sorted["sample_name"].apply(self._get_group_name)
-        block_ids = (block_keys != block_keys.shift()).cumsum()
-        blocks = list(all_sorted.groupby(block_ids))
-
-        d_mem_series = self.replicates["working_value"].copy()
-        prev_final: Optional[float] = None
-
-        for _, grp in blocks:
-            if prev_final is not None:
-                for j, (row_idx, row_data) in enumerate(grp.iterrows()):
-                    if j < len(coeffs) and 0.0 < coeffs[j] < 1.0:
-                        m_j = coeffs[j]
-                        d_meas = float(row_data["working_value"])
-                        d_corr = d_meas + (m_j / (1.0 - m_j)) * (d_meas - prev_final)
-                        d_mem_series.loc[row_idx] = d_corr
-
-            # Asymptotic final value of this block (mean of trailing corrected valid replicates)
-            valid_grp = grp[~grp["excluded"]]
-            ref_grp = valid_grp if not valid_grp.empty else grp
-            tail_count = min(2, len(ref_grp))
-            prev_final = float(d_mem_series.loc[ref_grp.index].iloc[-tail_count:].mean())
-
-        self.replicates["d_memory_corrected"] = d_mem_series
-        self.replicates["working_value"] = d_mem_series
-        self.memory_coefficients = coeffs
-        self.memory_info = {
-            "coefficients": coeffs,
-            "source": "Auto-Estimated from Sequence Step Transitions" if is_auto else "Manual Coefficients",
-        }
+        self.add_stage(MemoryStage(coefficients=coefficients, max_injections=max_injections))
 
     # --- Stage 1: Blank Correction ---
 
@@ -647,7 +512,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         """Backward-compatible alias for find_preferred_area_column."""
         return self.find_preferred_area_column(df)
 
-    def apply_blank_correction(self, blank_identifier: Optional[str] = None, area_column: Optional[str] = None):
+    def apply_blank_correction(self, blank_identifier: Optional[str] = None, area_column: Optional[str] = None) -> None:
         """
         Applies mass-balance blank correction to working values (Stage 1 of CF-IRMS pipeline).
 
@@ -673,83 +538,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             )
             resolved_blank_id = "bco cap"
 
-        def _enable_blank():
-            self._blank_params = {
-                "blank_identifier": resolved_blank_id,
-                "area_column": area_column,
-            }
-            self.blank_correction_applied = True
-
-        self._apply_stage_safely("blank_correction_applied", "_blank_params", _enable_blank)
-
-    def _execute_blank_stage(self, blank_identifier: str = "bco cap", area_column: Optional[str] = None):
-        """Internal execution of Stage 1 (Blank Correction)."""
-        valid = self.replicates[~self.replicates["excluded"]].copy()
-
-        blank_mask = valid["sample_name"].str.strip().str.lower() == blank_identifier.strip().lower()
-        blank_rows = valid[blank_mask]
-
-        if blank_rows.empty:
-            self.blank_correction_applied = False
-            self._blank_params = None
-            raise ValueError(f"No valid rows matching blank identifier '{blank_identifier}' found.")
-
-        if area_column is None:
-            area_column = self._find_preferred_area_column(self.replicates)
-
-        if not area_column or area_column not in self.replicates.columns:
-            self.blank_correction_applied = False
-            self._blank_params = None
-            raise KeyError("Could not auto-detect a valid 'area' column for blank correction.")
-
-        n_blk = len(blank_rows)
-        a_blk = float(blank_rows[area_column].mean())
-        a_blk_std = float(blank_rows[area_column].std()) if n_blk > 1 else 0.0
-        a_blk_sem = a_blk_std / np.sqrt(n_blk) if n_blk > 1 else 0.0
-
-        d_blk = float(blank_rows["working_value"].mean())
-        d_blk_std = float(blank_rows["working_value"].std()) if n_blk > 1 else 0.0
-        d_blk_sem = d_blk_std / np.sqrt(n_blk) if n_blk > 1 else 0.0
-
-        a_raw = self.replicates[area_column]
-        d_raw = self.replicates["working_value"]
-
-        a_net = a_raw - a_blk
-        full_blank_mask = self._is_blank_mask(self.replicates)
-
-        invalid_mask = (~full_blank_mask) & (~self.replicates["excluded"]) & a_net.notna() & (a_net <= 0)
-        if invalid_mask.any():
-            bad_rows = self.replicates.loc[invalid_mask, "row"].tolist() if "row" in self.replicates.columns else []
-            warnings.warn(
-                f"Blank subtraction yielded non-positive net peak area (area_net <= 0) "
-                f"for row(s) {bad_rows}. Resulting blank-corrected delta set to NaN.",
-                stacklevel=2,
-            )
-
-        valid_div = (~full_blank_mask) & a_net.notna() & (a_net > 0)
-        d_corr_arr = np.full(len(self.replicates), np.nan, dtype=float)
-        d_corr_arr[full_blank_mask.values] = d_raw.values[full_blank_mask.values]
-        valid_idx = valid_div.values
-        d_corr_arr[valid_idx] = (a_raw.values[valid_idx] * d_raw.values[valid_idx] - a_blk * d_blk) / a_net.values[
-            valid_idx
-        ]
-        d_corr = pd.Series(d_corr_arr, index=self.replicates.index)
-
-        self.replicates["area_net"] = a_net
-        self.replicates["d_blank_corrected"] = d_corr
-        self.replicates["working_value"] = d_corr
-
-        self.blank_info = {
-            "identifier": blank_identifier,
-            "area_column": area_column,
-            "mean_area": a_blk,
-            "std_area": a_blk_std,
-            "sem_area": float(a_blk_sem),
-            "mean_delta": d_blk,
-            "std_delta": d_blk_std,
-            "sem_delta": float(d_blk_sem),
-            "n": n_blk,
-        }
+        self.add_stage(BlankStage(blank_identifier=resolved_blank_id, area_column=area_column))
 
     # --- Stage 2: Linearity Analysis & Correction ---
 
@@ -787,6 +576,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
         combined_reg = {**self.anchors, **self.controls, **self.drift_monitors}
         sub_canonical = self.get_canonical_name(substance_name, combined_reg)
+        std_obj: Optional[ReferenceMaterial]
         if sub_canonical:
             std_obj = combined_reg[sub_canonical]
         else:
@@ -881,105 +671,22 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         area_ref: Optional[float] = None,
         area_column: Optional[str] = None,
         slope_std_err: float = 0.0,
-    ):
+    ) -> None:
         """
         Applies mass/intensity linearity correction to working_value (Stage 2 of CF-IRMS pipeline).
 
         Formula:
             working_value = working_value - slope * (area - area_ref)
         """
-        if slope is None and not substance_name:
-            raise ValueError("Must provide either a direct 'slope' or a 'substance_name' to infer slope.")
-        if slope_std_err < 0:
-            raise ValueError("slope_std_err cannot be negative.")
-
-        def _enable_linearity():
-            self._linearity_params = {
-                "slope": slope,
-                "substance_name": substance_name,
-                "area_ref": area_ref,
-                "area_column": area_column,
-                "slope_std_err": float(slope_std_err),
-            }
-            self.linearity_correction_applied = True
-
-        self._apply_stage_safely("linearity_correction_applied", "_linearity_params", _enable_linearity)
-
-    def _execute_linearity_stage(
-        self,
-        slope: Optional[float] = None,
-        substance_name: Optional[str] = None,
-        area_ref: Optional[float] = None,
-        area_column: Optional[str] = None,
-        slope_std_err: float = 0.0,
-    ):
-        """Internal execution of Stage 2 (Linearity Correction) on post-blank working_value."""
-        area_col = self.detect_area_column(area_column)
-
-        self.replicates["pre_linearity_working_value"] = self.replicates["working_value"].copy()
-
-        std_err = float(slope_std_err)
-        ci_95 = None
-        p_val = None
-        r2 = None
-
-        is_direct = slope is not None
-        source_str = "Direct Input (Transferred Slope)" if is_direct else "Inferred from Run Replicates"
-
-        if slope is None:
-            stats = self.check_linearity(
+        self.add_stage(
+            LinearityStage(
+                slope=slope,
                 substance_name=substance_name,
-                area_column=area_col,
-                target_col_override="pre_linearity_working_value",
+                area_ref=area_ref,
+                area_column=area_column,
+                slope_std_err=slope_std_err,
             )
-            if stats.empty:
-                raise ValueError(
-                    f"Could not calculate linearity slope for substance '{substance_name}'. Insufficient data."
-                )
-            if len(stats) > 1:
-                warnings.warn(
-                    f"Multiple substances {list(stats.index)} matched '{substance_name}' "
-                    f"for linearity regression; using '{stats.index[0]}'.",
-                    stacklevel=2,
-                )
-            matched_name = stats.index[0]
-            slope = float(stats.loc[matched_name, "Slope"])
-            std_err = float(stats.loc[matched_name, "Std_Err"])
-            ci_95 = float(stats.loc[matched_name, "CI_95"])
-            p_val = float(stats.loc[matched_name, "p_value"])
-            r2 = float(stats.loc[matched_name, "R_squared"])
-
-        valid_mask = ~self.replicates["excluded"]
-        non_blank_valid = valid_mask & ~self._is_blank_mask(self.replicates)
-        if area_ref is None:
-            ref_mask = non_blank_valid if non_blank_valid.any() else valid_mask
-            area_ref = float(self.replicates.loc[ref_mask, area_col].median())
-
-        d_lin = self.replicates["pre_linearity_working_value"] - slope * (self.replicates[area_col] - area_ref)
-        self.replicates["d_linearity_corrected"] = d_lin
-        self.replicates["working_value"] = d_lin
-
-        self.linearity_slope = slope
-        self.linearity_std_err = std_err
-        self.linearity_ci95 = ci_95
-        self.linearity_p_value = p_val
-        self.linearity_r2 = r2
-        self.linearity_substance_used = substance_name or "Manual Input"
-        self.linearity_area_ref = area_ref
-        self.linearity_is_direct = is_direct
-        self.linearity_source = source_str
-        self.linearity_info = {
-            "slope": slope,
-            "std_err": std_err,
-            "ci_95": ci_95,
-            "p_value": p_val,
-            "r_squared": r2,
-            "substance": substance_name or "Manual Input",
-            "area_ref": area_ref,
-            "area_column": area_col,
-            "is_direct": is_direct,
-            "source": source_str,
-        }
+        )
 
     # --- Stage 3: Drift Analysis & Correction ---
 
@@ -1063,7 +770,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         """Plots target column vs row for all drift monitors with trendlines."""
         return plot_batch_drift(self, ax=ax, use_working=use_working)
 
-    def apply_drift_correction(self, monitor_name: str):
+    def apply_drift_correction(self, monitor_name: str) -> None:
         """
         Applies a linear drift correction to the working data based on the specified
         monitor standard (Stage 3 of CF-IRMS pipeline).
@@ -1071,52 +778,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         Args:
             monitor_name: Name or alias of the drift monitor standard.
         """
-
-        def _enable_drift():
-            self._drift_params = {"monitor_name": monitor_name}
-            self.drift_correction_applied = True
-
-        self._apply_stage_safely("drift_correction_applied", "_drift_params", _enable_drift)
-
-    def _execute_drift_stage(self, monitor_name: str):
-        """Internal execution of Stage 3 (Linear Drift Correction) on post-blank/post-linearity working_value."""
-        self.replicates["pre_drift_working_value"] = self.replicates["working_value"].copy()
-
-        drift_stats = self.check_drift(use_working=False, target_col_override="pre_drift_working_value")
-
-        resolved_monitor = monitor_name
-        if resolved_monitor not in drift_stats.index:
-            resolved_monitor = self.get_canonical_name(monitor_name, self.drift_monitors)
-            if not resolved_monitor or resolved_monitor not in drift_stats.index:
-                raise ValueError(
-                    f"Monitor standard '{monitor_name}' not found or has insufficient data for drift analysis."
-                )
-
-        slope = float(drift_stats.loc[resolved_monitor, "Slope"])
-        std_err = float(drift_stats.loc[resolved_monitor, "Std_Err"])
-        ci_95 = float(drift_stats.loc[resolved_monitor, "CI_95"])
-        p_val = float(drift_stats.loc[resolved_monitor, "p_value"])
-        r2 = float(drift_stats.loc[resolved_monitor, "R_squared"])
-
-        d_drift = self.replicates["pre_drift_working_value"] - (slope * self.replicates["row"])
-
-        self.replicates["d_drift_corrected"] = d_drift
-        self.replicates["working_value"] = d_drift
-
-        self.drift_monitor_used = resolved_monitor
-        self.drift_slope = slope
-        self.drift_std_err = std_err
-        self.drift_ci95 = ci_95
-        self.drift_p_value = p_val
-        self.drift_r2 = r2
-        self.drift_info = {
-            "monitor": resolved_monitor,
-            "slope": slope,
-            "std_err": std_err,
-            "ci_95": ci_95,
-            "p_value": p_val,
-            "r_squared": r2,
-        }
+        self.add_stage(DriftStage(monitor_name=monitor_name))
 
     # --- Stage 4b: Elemental Mass Fraction (%C, %N) Calibration ---
 
@@ -1276,126 +938,47 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             self.summary[col] = self.summary.index.map(self.metadata[col])
 
     def _compute_legacy_precalibration_uncertainties(
-        self, summary_data: pd.DataFrame, anchor_rows: pd.DataFrame
+        self, summary_df: pd.DataFrame, summary_data: pd.DataFrame, anchor_rows: pd.DataFrame
     ) -> pd.DataFrame:
         """
         Fallback independent working-scale pre-calibration uncertainty calculation
         for custom strategies that do not expose predict_from_anchor_means().
         """
         groups = summary_data.groupby("group_name")
-        u_blank_map = {}
-        u_lin_map = {}
-        u_drift_map = {}
-
-        mean_anchor_row = float(anchor_rows["row"].mean()) if not anchor_rows.empty else 0.0
+        u_blank_map: Dict[Any, float] = {}
+        u_lin_map: Dict[Any, float] = {}
+        u_drift_map: Dict[Any, float] = {}
 
         pre_blank_col = (
             "d_memory_corrected"
             if (self.memory_correction_applied and "d_memory_corrected" in summary_data.columns)
             else self.config.target_column
         )
+        ordered_stages = [s for s in sorted(self.stages.values(), key=lambda st: st.order) if s.order > 10]
 
         for gname, grp in groups:
-            u_b = 0.0
-            if self.blank_correction_applied and self.blank_info:
-                area_col = self.blank_info["area_column"]
-                a_blk = self.blank_info["mean_area"]
-                u_a_blk = self.blank_info.get("sem_area", 0.0)
-                d_blk = self.blank_info["mean_delta"]
-                u_d_blk = self.blank_info.get("sem_delta", 0.0)
+            cat_sq: Dict[str, float] = {"blank": 0.0, "linearity": 0.0, "drift": 0.0}
+            for stage in ordered_stages:
+                u_stage = stage.compute_legacy_uncertainty(grp, pre_blank_col, anchor_rows)
+                if u_stage > 0:
+                    cat = "blank" if stage.name == "blank" else ("linearity" if stage.name == "linearity" else "drift")
+                    cat_sq[cat] += u_stage**2
 
-                if area_col in grp.columns and (u_a_blk > 0 or u_d_blk > 0):
-                    a_raw_mean = float(grp[area_col].mean())
-                    d_raw_mean = float(grp[pre_blank_col].mean())
-                    if a_raw_mean > a_blk:
+            u_blank_map[gname] = float(np.sqrt(cat_sq["blank"]))
+            u_lin_map[gname] = float(np.sqrt(cat_sq["linearity"]))
+            u_drift_map[gname] = float(np.sqrt(cat_sq["drift"]))
 
-                        def blank_model(args, a_s=a_raw_mean, d_s=d_raw_mean):
-                            ab, db = args
-                            return (a_s * d_s - ab * db) / (a_s - ab)
-
-                        _, u_b = propagate_kragten(blank_model, [a_blk, d_blk], [u_a_blk, u_d_blk])
-            u_blank_map[gname] = float(u_b)
-
-            u_l = 0.0
-            if self.linearity_correction_applied and self.linearity_std_err and self.linearity_info:
-                area_col = self.linearity_info["area_column"]
-                area_ref = self.linearity_area_ref or 0.0
-                if area_col in grp.columns:
-                    a_samp = float(grp[area_col].mean())
-                    u_l = abs(a_samp - area_ref) * float(self.linearity_std_err)
-            u_lin_map[gname] = float(u_l)
-
-            u_d = 0.0
-            if self.drift_correction_applied and self.drift_std_err and "row" in grp.columns:
-                r_samp = float(grp["row"].mean())
-                u_d = abs(r_samp - mean_anchor_row) * float(self.drift_std_err)
-            u_drift_map[gname] = float(u_d)
-
-        self.summary["u_blank"] = pd.Series(u_blank_map)
-        self.summary["u_linearity"] = pd.Series(u_lin_map)
-        self.summary["u_drift"] = pd.Series(u_drift_map)
-        return self.summary
-
-    def _build_joint_precal_context(
-        self, summary_data: pd.DataFrame, anchor_names: List[str], anchor_trues: np.ndarray
-    ) -> tuple[
-        Callable[[float, float, float, float], np.ndarray],
-        Optional[np.ndarray],
-        Optional[np.ndarray],
-        Optional[np.ndarray],
-    ]:
-        """Builds a vectorized end-to-end prediction function for joint Kragten perturbation."""
-        group_names_arr = summary_data["group_name"].values
-        summary_index = list(self.summary.index)
-
-        pre_blank_col = (
-            "d_memory_corrected"
-            if (self.memory_correction_applied and "d_memory_corrected" in summary_data.columns)
-            else self.config.target_column
-        )
-        base_vals = summary_data[pre_blank_col].values.astype(float)
-
-        has_blank = bool(self.blank_correction_applied and self.blank_info)
-        a_raw_blk = None
-        if has_blank:
-            blank_area_col = self.blank_info["area_column"]
-            if blank_area_col in summary_data.columns:
-                a_raw_blk = summary_data[blank_area_col].values.astype(float)
-
-        a_lin_arr = None
-        area_ref_val = 0.0
-        if self.linearity_correction_applied and self.linearity_info:
-            lin_area_col = self.linearity_info["area_column"]
-            if lin_area_col in summary_data.columns:
-                a_lin_arr = summary_data[lin_area_col].values.astype(float)
-            area_ref_val = float(self.linearity_area_ref or 0.0)
-
-        row_arr = summary_data["row"].values.astype(float) if "row" in summary_data.columns else None
-
-        def eval_predictions(a_blk_val: float, d_blk_val: float, m_lin_val: float, m_drift_val: float) -> np.ndarray:
-            vals = base_vals.copy()
-            if has_blank and a_raw_blk is not None:
-                a_net_arr = a_raw_blk - a_blk_val
-                valid_div = (~np.isnan(a_net_arr)) & (a_net_arr > 0)
-                new_vals = np.full_like(vals, np.nan)
-                new_vals[valid_div] = (a_raw_blk[valid_div] * vals[valid_div] - a_blk_val * d_blk_val) / a_net_arr[
-                    valid_div
-                ]
-                vals = new_vals
-            if self.linearity_correction_applied and a_lin_arr is not None:
-                vals = vals - m_lin_val * (a_lin_arr - area_ref_val)
-            if self.drift_correction_applied and row_arr is not None:
-                vals = vals - m_drift_val * row_arr
-
-            grouped = pd.Series(vals).groupby(group_names_arr).mean()
-            samp_means = grouped.reindex(summary_index).values.astype(float)
-            anc_means = grouped.reindex(anchor_names).values.astype(float)
-            return self.strategy.predict_from_anchor_means(anc_means, anchor_trues, samp_means)
-
-        return eval_predictions, a_raw_blk, a_lin_arr, row_arr
+        summary_df["u_blank"] = pd.Series(u_blank_map)
+        summary_df["u_linearity"] = pd.Series(u_lin_map)
+        summary_df["u_drift"] = pd.Series(u_drift_map)
+        return summary_df
 
     def _compute_precalibration_uncertainties(
-        self, summary_data: pd.DataFrame, anchor_rows: pd.DataFrame
+        self,
+        summary_df: pd.DataFrame,
+        summary_data: pd.DataFrame,
+        anchor_rows: pd.DataFrame,
+        strategy: CalibrationStrategy,
     ) -> pd.DataFrame:
         """
         Computes sample-level pre-calibration variances (var_blank, var_linearity, var_drift)
@@ -1403,59 +986,66 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         across BOTH anchor replicates and sample replicates in the end-to-end Kragten pipeline.
         """
         try:
-            anchor_names, _, anchor_trues = self.strategy.get_anchor_arrays()
+            anchor_names, _, anchor_trues = strategy.get_anchor_arrays()
         except NotImplementedError:
-            return self._compute_legacy_precalibration_uncertainties(summary_data, anchor_rows)
+            return self._compute_legacy_precalibration_uncertainties(summary_df, summary_data, anchor_rows)
 
-        eval_fn, a_raw_blk, a_lin_arr, row_arr = self._build_joint_precal_context(
-            summary_data, anchor_names, anchor_trues
+        group_names_arr = summary_data["group_name"].to_numpy()
+        summary_index = list(summary_df.index)
+
+        pre_blank_col = (
+            "d_memory_corrected"
+            if (self.memory_correction_applied and "d_memory_corrected" in summary_data.columns)
+            else self.config.target_column
         )
+        base_vals = summary_data[pre_blank_col].to_numpy(dtype=float)
 
-        var_blank = np.zeros(len(self.summary), dtype=float)
-        var_linearity = np.zeros(len(self.summary), dtype=float)
-        var_drift = np.zeros(len(self.summary), dtype=float)
+        ordered_stages = [s for s in sorted(self.stages.values(), key=lambda st: st.order) if s.order > 10]
+        param_specs: List[PerturbationParam] = []
+        for stage in ordered_stages:
+            param_specs.extend(stage.get_perturbation_params(summary_data))
 
-        has_blank = bool(self.blank_correction_applied and self.blank_info)
-        a_blk_0 = float(self.blank_info["mean_area"]) if has_blank else 0.0
-        d_blk_0 = float(self.blank_info["mean_delta"]) if has_blank else 0.0
-        m_lin_0 = float(self.linearity_slope or 0.0) if self.linearity_correction_applied else 0.0
-        m_drift_0 = float(self.drift_slope or 0.0) if self.drift_correction_applied else 0.0
+        base_params: Dict[str, float] = {p.name: p.value for p in param_specs}
 
-        def central_diff(idx: int, step: float) -> np.ndarray:
-            p_plus = [a_blk_0, d_blk_0, m_lin_0, m_drift_0]
-            p_minus = list(p_plus)
-            p_plus[idx] += step
-            p_minus[idx] -= step
-            return (eval_fn(*p_plus) - eval_fn(*p_minus)) / 2.0
+        def eval_fn(params: Dict[str, float]) -> np.ndarray:
+            vals = base_vals.copy()
+            for stage in ordered_stages:
+                vals = stage.apply_with_params(vals, summary_data, params)
+            grouped = pd.Series(vals).groupby(group_names_arr).mean()
+            samp_means = grouped.reindex(summary_index).to_numpy(dtype=float)
+            anc_means = grouped.reindex(anchor_names).to_numpy(dtype=float)
+            return strategy.predict_from_anchor_means(anc_means, anchor_trues, samp_means)
 
-        # 1. Joint Blank Uncertainty (A_blk, d_blk)
-        if has_blank and a_raw_blk is not None:
-            u_a_blk = float(self.blank_info.get("sem_area", 0.0))
-            u_d_blk = float(self.blank_info.get("sem_delta", 0.0))
-            pos_margins = a_raw_blk[(~np.isnan(a_raw_blk)) & (a_raw_blk > a_blk_0)] - a_blk_0
-            if u_a_blk > 0 and pos_margins.size > 0:
-                h_a = min(u_a_blk, 0.25 * float(pos_margins.min()))
-                if h_a > 0:
-                    dy_a = central_diff(0, h_a) * (u_a_blk / h_a)
-                    var_blank += np.nan_to_num(dy_a**2, nan=0.0)
-            if u_d_blk > 0:
-                var_blank += np.nan_to_num(central_diff(1, u_d_blk) ** 2, nan=0.0)
+        n_summary = len(summary_df)
+        category_vars: Dict[str, np.ndarray] = {
+            "blank": np.zeros(n_summary, dtype=np.float64),
+            "linearity": np.zeros(n_summary, dtype=np.float64),
+            "drift": np.zeros(n_summary, dtype=np.float64),
+        }
 
-        # 2. Joint Linearity Slope Uncertainty (invariant to area_ref)
-        if self.linearity_correction_applied and self.linearity_std_err and a_lin_arr is not None:
-            var_linearity = np.nan_to_num(central_diff(2, float(self.linearity_std_err)) ** 2, nan=0.0)
+        for param in param_specs:
+            if param.uncertainty <= 0 or np.isnan(param.uncertainty):
+                continue
+            step = min(param.uncertainty, param.max_step) if param.max_step is not None else param.uncertainty
+            if step <= 0:
+                continue
+            p_plus = dict(base_params)
+            p_minus = dict(base_params)
+            p_plus[param.name] = param.value + step
+            p_minus[param.name] = param.value - step
+            diff = (eval_fn(p_plus) - eval_fn(p_minus)) / 2.0
+            if param.max_step is not None and step != param.uncertainty:
+                diff = diff * (param.uncertainty / step)
+            bucket = category_vars.setdefault(param.category, np.zeros(n_summary, dtype=np.float64))
+            bucket += np.nan_to_num(diff**2, nan=0.0)
 
-        # 3. Joint Drift Slope Uncertainty
-        if self.drift_correction_applied and self.drift_std_err and row_arr is not None:
-            var_drift = np.nan_to_num(central_diff(3, float(self.drift_std_err)) ** 2, nan=0.0)
-
-        self.summary["var_blank"] = var_blank
-        self.summary["var_linearity"] = var_linearity
-        self.summary["var_drift"] = var_drift
-        self.summary["u_blank"] = np.sqrt(var_blank)
-        self.summary["u_linearity"] = np.sqrt(var_linearity)
-        self.summary["u_drift"] = np.sqrt(var_drift)
-        return self.summary
+        summary_df["var_blank"] = category_vars["blank"]
+        summary_df["var_linearity"] = category_vars["linearity"]
+        summary_df["var_drift"] = category_vars["drift"]
+        summary_df["u_blank"] = np.sqrt(category_vars["blank"])
+        summary_df["u_linearity"] = np.sqrt(category_vars["linearity"])
+        summary_df["u_drift"] = np.sqrt(category_vars["drift"])
+        return summary_df
 
     def _compute_measurement_uncertainties(
         self, stats_df: pd.DataFrame, use_method_precision: bool
@@ -1522,16 +1112,16 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         summary_data = summary_data[~self._is_blank_mask(summary_data)].copy()
         summary_data["group_name"] = summary_data["sample_name"].apply(self._get_group_name)
 
-        self.summary = summary_data.groupby("group_name")["working_value"].agg(["mean", "sem", "count"])
-        self.summary["sem"], self.summary["u_measurement"] = self._compute_measurement_uncertainties(
-            self.summary, use_method_precision
+        summary_df = summary_data.groupby("group_name")["working_value"].agg(["mean", "sem", "count"])
+        summary_df["sem"], summary_df["u_measurement"] = self._compute_measurement_uncertainties(
+            summary_df, use_method_precision
         )
 
         # Compute pre-calibration uncertainty terms (u_blank, u_linearity, u_drift)
-        self._compute_precalibration_uncertainties(summary_data, anchor_rows)
+        summary_df = self._compute_precalibration_uncertainties(summary_df, summary_data, anchor_rows, strategy)
 
         # Propagate full uncertainty & variance budget
-        self.summary = strategy.propagate(self.summary, self.config.target_column)
+        self.summary = strategy.propagate(summary_df, self.config.target_column)
 
         # If elemental calibration was configured, attach elemental % columns
         if self.elemental_calibration_applied and self._elemental_params is not None:

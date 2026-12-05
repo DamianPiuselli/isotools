@@ -15,6 +15,7 @@ isotools/
 │   │   ├── PR_1_1_standards_and_lab_profiles.md
 │   │   ├── PR_1_2_pluggable_readers.md
 │   │   ├── PR_1_3_sulfur_d34s.md
+│   │   ├── PR_2_1_pipeline_stages.md
 │   │   └── TEMPLATE.md         # 1-page FIRMS/GUM metrological spec template
 │   ├── calibration_and_uncertainty.md
 │   ├── concepts_and_workflow.md
@@ -42,6 +43,13 @@ isotools/
 │   ├── diagnostics.py          # Automated outlier, area/amplitude, and extrapolation diagnostics
 │   ├── elemental.py            # Elemental composition (%C/%N) calibration stage
 │   ├── models.py               # Data classes (ReferenceMaterial)
+│   ├── pipeline/               # Composable CF-IRMS pre-calibration correction stages
+│   │   ├── __init__.py
+│   │   ├── base.py
+│   │   ├── blank.py
+│   │   ├── drift.py
+│   │   ├── linearity.py
+│   │   └── memory.py
 │   ├── plotting.py             # Matplotlib drift and calibration diagnostic plots
 │   ├── profiles/               # External TOML LabProfile loader & SystemConfig overrides
 │   │   ├── __init__.py
@@ -81,6 +89,7 @@ isotools/
 │   ├── test_drift.py
 │   ├── test_linearity.py
 │   ├── test_memory_and_elemental.py
+│   ├── test_pipeline.py
 │   ├── test_pluggable_readers.py
 │   ├── test_profiles.py
 │   ├── test_qaqc_and_log.py
