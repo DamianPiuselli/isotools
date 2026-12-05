@@ -12,21 +12,27 @@ isotools/
 │       └── lint.yml            # CI lint & typecheck (ruff + mypy)
 ├── docs/                       # Conceptual, mathematical & spec documentation
 │   ├── specs/
+│   │   ├── PR_1_1_standards_and_lab_profiles.md
 │   │   └── TEMPLATE.md         # 1-page FIRMS/GUM metrological spec template
 │   ├── calibration_and_uncertainty.md
 │   ├── concepts_and_workflow.md
 │   ├── managing_standards.md
 │   └── recipes_and_api_reference.md
 ├── examples/
-│   └── dual_isotope_water/     # Synthetic dual-isotope water workflow & report generator
-│       ├── generate_synthetic_water_data.py
-│       ├── process_and_report_water.py
-│       ├── synthetic_water_sequence.xlsx
-│       ├── Synthetic_Water_2H_Report.html
-│       ├── Synthetic_Water_2H_Report.xlsx
-│       ├── Synthetic_Water_18O_Report.html
-│       ├── Synthetic_Water_18O_Report.xlsx
-│       └── Synthetic_Water_Dual_Isotope_Report.html
+│   ├── dual_isotope_water/     # Synthetic dual-isotope water workflow & report generator
+│   │   ├── generate_synthetic_water_data.py
+│   │   ├── process_and_report_water.py
+│   │   ├── synthetic_water_sequence.xlsx
+│   │   ├── Synthetic_Water_2H_Report.html
+│   │   ├── Synthetic_Water_2H_Report.xlsx
+│   │   ├── Synthetic_Water_18O_Report.html
+│   │   ├── Synthetic_Water_18O_Report.xlsx
+│   │   └── Synthetic_Water_Dual_Isotope_Report.html
+│   └── profiles/               # External TOML LabProfile examples & branding assets
+│       ├── assets/
+│       │   └── isologo_lih.jpg
+│       ├── example_lab_profile.toml
+│       └── lih_profile.toml
 ├── isotools/                   # Main package source
 │   ├── __init__.py
 │   ├── core.py                 # The 'Batch' controller & canonical CF-IRMS pipeline
@@ -35,14 +41,15 @@ isotools/
 │   ├── elemental.py            # Elemental composition (%C/%N) calibration stage
 │   ├── models.py               # Data classes (ReferenceMaterial)
 │   ├── plotting.py             # Matplotlib drift and calibration diagnostic plots
+│   ├── profiles/               # External TOML LabProfile loader & SystemConfig overrides
+│   │   ├── __init__.py
+│   │   └── profile.py
 │   ├── qaqc_log.py             # Long-term QA/QC CSV logger & Shewhart control charts
-│   ├── standards.py            # Registry of reference materials, get_standard, register_standard
+│   ├── standards.py            # Registry of certified international RMs & v0.x shims
 │   ├── reporting/              # Export and visualization modules
 │   │   ├── __init__.py
 │   │   ├── excel.py            # Multi-sheet Excel exporter (Results, QAQC, Uncertainty_Budget, Alerts, Replicates, Parameters)
 │   │   ├── html.py             # Standalone Plotly + Jinja2 HTML report generators
-│   │   ├── assets/             # Laboratory logo and static assets
-│   │   │   └── isologo_lih.jpg
 │   │   └── templates/          # Jinja2 HTML report templates
 │   │       ├── base.html
 │   │       ├── single_isotope.html
@@ -66,6 +73,7 @@ isotools/
 │   ├── test_drift.py
 │   ├── test_linearity.py
 │   ├── test_memory_and_elemental.py
+│   ├── test_profiles.py
 │   ├── test_qaqc_and_log.py
 │   ├── test_readers.py
 │   ├── test_report_parameters.py

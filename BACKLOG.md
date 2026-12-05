@@ -18,7 +18,7 @@ Roadmap for evolving **isotools** from a single-lab CF-IRMS toolkit (`v0.1.0`) i
 
 ## Step 1: Decouple Lab Specifics, Pluggable Ingestion, and $\delta^{34}\text{S}$
 
-- [ ] **PR 1.1 — Standards Taxonomy & External TOML Lab Profiles** (`feat/standards-and-lab-profiles`)
+- [x] **PR 1.1 — Standards Taxonomy & External TOML Lab Profiles** (`feat/standards-and-lab-profiles`)
   - *Depends on:* Phase 0
   - *Scope:* Extend `ReferenceMaterial` (`category`, `matrix`, `scale`, `citation`, `lot`); restrict core `DEFAULT_STANDARDS` to certified international RMs; implement `isotools/profiles.py` (TOML `LabProfile` loader for working standards, method precisions, peak filters, blank identifier, lab branding); move LIH defaults into `examples/profiles/lih_profile.toml` with `DeprecationWarning` shims through `v0.x`.
   - *Acceptance:* Golden suite passes; existing LIH calls emit `DeprecationWarning` and still pass; `make check` passes.

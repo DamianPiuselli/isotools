@@ -48,6 +48,9 @@ def _build_parameters_dict(batch) -> dict:
         "Elemental Calibration Applied": elem_applied,
     }
 
+    if getattr(batch, "profile", None) is not None:
+        params["Lab Profile"] = batch.profile.name
+
     if blank_applied and batch.blank_info:
         params["Blank Mean Area"] = batch.blank_info.get("mean_area", "N/A")
         params["Blank Mean Delta"] = batch.blank_info.get("mean_delta", "N/A")

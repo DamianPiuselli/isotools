@@ -19,6 +19,7 @@ from .diagnostics import detect_batch_outliers
 from .elemental import attach_elemental_to_summary, execute_elemental_calibration
 from .models import ReferenceMaterial
 from .plotting import plot_batch_calibration, plot_batch_drift
+from .profiles import LabProfile
 from .reporting.excel import export_batch_to_excel
 from .reporting.html import generate_html_report
 from .standards import get_standard
@@ -44,6 +45,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         config: SystemConfig,
         sheet_name: int | str = 0,
         custom_standards: Optional[List[ReferenceMaterial]] = None,
+        profile: Optional[LabProfile] = None,
     ):
         """
         Initializes a new Batch from an Isodat file.
@@ -54,10 +56,18 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             sheet_name: Name or index of the Excel sheet to read.
             custom_standards: Optional batch-local ReferenceMaterial list checked
                 before the global standards registry without mutating globals.
+            profile: Optional LabProfile providing laboratory-specific working
+                standards, system overrides, blank identifiers, and report branding.
         """
+        self.profile: Optional[LabProfile] = profile
+        if profile is not None:
+            config = profile.apply_to_config(config)
+
         self.config = config
         self.filepath = filepath
-        self.custom_standards: List[ReferenceMaterial] = list(custom_standards or [])
+        self.custom_standards: List[ReferenceMaterial] = list(custom_standards or []) + (
+            list(profile.standards) if profile is not None else []
+        )
 
         # 1. Load the Raw Data (Replicates Table)
         reader = IsodatReader(config)
@@ -589,7 +599,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         """Backward-compatible alias for find_preferred_area_column."""
         return self.find_preferred_area_column(df)
 
-    def apply_blank_correction(self, blank_identifier: str = "bco cap", area_column: Optional[str] = None):
+    def apply_blank_correction(self, blank_identifier: Optional[str] = None, area_column: Optional[str] = None):
         """
         Applies mass-balance blank correction to working values (Stage 1 of CF-IRMS pipeline).
 
@@ -598,13 +608,26 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             d_corr = (A_raw * d_raw - A_blk * d_blk) / A_net
 
         Args:
-            blank_identifier: Name (or partial alias) of the blank sample.
+            blank_identifier: Name (or partial alias) of the blank sample. If None,
+                resolves from the active LabProfile (or falls back to deprecated 'bco cap').
             area_column: Specific area column to use. If None, auto-detected.
         """
+        resolved_blank_id = blank_identifier
+        if resolved_blank_id is None and self.profile is not None:
+            resolved_blank_id = self.profile.get_blank_identifier(self.config.target_column)
+        if resolved_blank_id is None:
+            warnings.warn(
+                "Calling apply_blank_correction() without 'blank_identifier' (or a LabProfile "
+                "blank setting) is deprecated and falls back to 'bco cap' during v0.x; "
+                "pass blank_identifier explicitly or configure a LabProfile.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            resolved_blank_id = "bco cap"
 
         def _enable_blank():
             self._blank_params = {
-                "blank_identifier": blank_identifier,
+                "blank_identifier": resolved_blank_id,
                 "area_column": area_column,
             }
             self.blank_correction_applied = True
@@ -1622,10 +1645,12 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         """
         Exports the results, diagnostics, and interactive plots to a standalone HTML file.
         """
+        resolved_lab_name = lab_name if lab_name is not None else (self.profile.name if self.profile else None)
+        resolved_logo_path = logo_path if logo_path is not None else (self.profile.logo_path if self.profile else None)
         generate_html_report(
             self,
             filepath,
             offline=offline,
-            lab_name=lab_name,
-            logo_path=logo_path,
+            lab_name=resolved_lab_name,
+            logo_path=resolved_logo_path,
         )

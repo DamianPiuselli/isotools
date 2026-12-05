@@ -2,7 +2,10 @@
 isotools - A library for automated IRMS data processing.
 """
 
-# 1. The Core Controller & QA/QC Log
+import warnings
+from typing import Any
+
+# 1. The Core Controller, QA/QC Log & Lab Profiles
 # The user's primary starting point.
 # 3. Configurations
 # Pre-defined system setups.
@@ -12,21 +15,16 @@ from .core import Batch
 # 2. Data Models
 # Necessary for defining new standards or understanding the data structure.
 from .models import ReferenceMaterial
+from .profiles import LabProfile, SystemProfileOverride
 from .qaqc_log import QualityControlLog
 
 # 6. Reporting
 from .reporting import generate_dual_isotope_html_report, generate_html_report
 
 # 4. Standards
-# The database of known reference materials.
+# The database of certified international reference materials.
 from .standards import (
-    ACETANILIDE_C,
-    ACETANILIDE_N,
-    ANTARTIDA_H,
-    ANTARTIDA_O,
-    BENZOIC_ACID_C,
-    BUENOS_AIRES_H,
-    BUENOS_AIRES_O,
+    _DEPRECATED_STANDARDS,
     GISP_H,
     GISP_O,
     IAEA600_C,
@@ -37,10 +35,7 @@ from .standards import (
     IAEA_N1,
     IAEA_N2,
     IAEA_NO3,
-    MAR_H,
-    MAR_O,
-    MENDOZA_H,
-    MENDOZA_O,
+    INTERNATIONAL_STANDARDS,
     NBS18_C,
     NBS19_C,
     NIST8541,
@@ -83,16 +78,34 @@ from .standards import (
 # The calibration logic needed for Batch.process()
 from .strategies import CalibrationStrategy, MultiPointLinear, SinglePointOffset, TwoPointLinear
 
+
+def __getattr__(name: str) -> Any:
+    """Provides v0.x deprecated access to legacy lab-specific working standards."""
+    if name in _DEPRECATED_STANDARDS:
+        warnings.warn(
+            f"Importing lab-specific standard '{name}' from isotools is deprecated and will be "
+            "removed in v1.0. Define working standards in a TOML LabProfile or pass "
+            "custom_standards to Batch.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return _DEPRECATED_STANDARDS[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 # Define what gets imported with `from isotools import *`
 __all__ = [
     "Batch",
     "QualityControlLog",
+    "LabProfile",
+    "SystemProfileOverride",
     "ReferenceMaterial",
     "SystemConfig",
     "NITROGEN",
     "WATER_H",
     "WATER_O",
     "CARBON_13C",
+    "INTERNATIONAL_STANDARDS",
     "USGS32",
     "USGS34",
     "USGS35",
@@ -105,11 +118,6 @@ __all__ = [
     "USGS61_N",
     "USGS62_N",
     "USGS63_N",
-    "ACETANILIDE_N",
-    "MAR_H",
-    "BUENOS_AIRES_H",
-    "MENDOZA_H",
-    "ANTARTIDA_H",
     "VSMOW_H",
     "SLAP_H",
     "VSMOW2_H",
@@ -119,10 +127,6 @@ __all__ = [
     "USGS46_H",
     "USGS47_H",
     "USGS48_H",
-    "MAR_O",
-    "BUENOS_AIRES_O",
-    "MENDOZA_O",
-    "ANTARTIDA_O",
     "VSMOW_O",
     "SLAP_O",
     "VSMOW2_O",
@@ -146,8 +150,6 @@ __all__ = [
     "USGS62_C",
     "USGS63_C",
     "IAEA601_C",
-    "BENZOIC_ACID_C",
-    "ACETANILIDE_C",
     "get_standard",
     "register_standard",
     "CalibrationStrategy",

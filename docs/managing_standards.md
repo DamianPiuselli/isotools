@@ -4,7 +4,7 @@ One of the most tedious parts of IRMS data processing is matching raw sample ide
 
 ## Built-in Standards Registry
 
-`isotools` comes pre-loaded with international IAEA, USGS, and NIST reference materials as well as regional working standards in `isotools.standards`:
+`isotools` comes pre-loaded with certified international IAEA, USGS, and NIST reference materials in `isotools.standards` (`INTERNATIONAL_STANDARDS` / `DEFAULT_STANDARDS`). Lab-specific working standards belong in external TOML `LabProfile` configurations (legacy built-in working standards remain available with a `DeprecationWarning` through `v0.x` and will be removed in `v1.0`):
 
 All built-in `u_true` values follow the strict $1\sigma$ ($k=1$) standard uncertainty convention; primary scale-defining anchors (`VSMOW_H/O`, `SLAP_H/O`, `NBS19_C`, and `USGS32` at +180 ‰) carry $u_{\text{true}} = 0.0\ \text{‰}$ by scale definition.
 
@@ -58,6 +58,11 @@ Each `ReferenceMaterial` is defined with:
 -   `target_column`: Associated isotope target column (`"d15n"`, `"d2h"`, `"d18o"`, `"d13c"`), allowing `get_standard()` to disambiguate dual-isotope standards that share aliases (such as `"USGS40"`, `"IAEA-600"`, `"VSMOW2"`, or `"Mar"`).
 -   `mass_fraction`: Optional elemental weight percentage (e.g., `40.82` for `40.82 %C` in USGS40) used by `batch.calibrate_elemental_composition()`.
 -   `u_mass_fraction`: Optional $1\sigma$ uncertainty on `mass_fraction`.
+-   `category`: Reference material tier (`"primary"`, `"secondary"`, or `"working"`).
+-   `matrix`: Chemical/matrix form (e.g., `"water"`, `"calcite"`, `"caffeine"`, `"L-glutamic acid"`).
+-   `scale`: International scale identifier (e.g., `"AIR-N2"`, `"VSMOW-SLAP"`, `"VPDB"`).
+-   `citation`: Certificate or literature source.
+-   `lot`: Optional lot identifier for laboratory working standards.
 
 ## Aliasing and Matching
 
@@ -106,3 +111,18 @@ batch = Batch("sequence.xls", config=NITROGEN, custom_standards=[my_std])
 ```
 
 Batch-local `custom_standards` take precedence over global `DEFAULT_STANDARDS` when resolving anchors, controls, drift monitors, or substance names within that `Batch` instance.
+
+## External Laboratory Profiles (TOML `LabProfile`)
+
+To keep laboratory-specific working standards, method repeatability estimates, peak numbers, blank names, and report branding cleanly separated from the library core, define a TOML `LabProfile` (see [`examples/profiles/example_lab_profile.toml`](../examples/profiles/example_lab_profile.toml) and [`examples/profiles/lih_profile.toml`](../examples/profiles/lih_profile.toml)):
+
+```python
+from isotools import CARBON_13C, Batch, LabProfile, MultiPointLinear
+
+profile = LabProfile.from_toml("examples/profiles/lih_profile.toml")
+batch = Batch("sequence.xlsx", config=CARBON_13C, profile=profile)
+batch.apply_blank_correction()  # resolves blank_identifier from profile
+batch.set_anchors(["NIST8541", "Benzoic Acid"])
+batch.process(MultiPointLinear())
+batch.save_html_report("report.html")  # applies lab_name and logo_path from profile
+```

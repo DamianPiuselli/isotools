@@ -1,0 +1,50 @@
+# Example TOML Laboratory Profile for isotools
+# Copy and customize for your laboratory's working standards, precision, and branding.
+
+[lab]
+name = "Example Stable Isotope Laboratory"
+short_name = "ESIL"
+# logo_path = "assets/your_lab_logo.png"
+default_blank_identifier = "Tin_Blank"
+
+[systems.d15n]
+method_precision = 0.12
+sample_peak_nr = 2
+blank_identifier = "Tin_Blank"
+
+[systems.d13c]
+method_precision = 0.10
+sample_peak_nr = 3
+blank_identifier = "Tin_Blank"
+
+[systems.d2h]
+method_precision = 1.0
+sample_peak_nr = 3
+
+[systems.d18o]
+method_precision = 0.20
+sample_peak_nr = 4
+
+[[standards]]
+name = "Lab_Water_1_H"
+d_true = -12.50
+u_true = 0.80
+aliases = ["LW1", "LabWater1"]
+target_column = "d2h"
+category = "working"
+matrix = "water"
+scale = "VSMOW-SLAP"
+lot = "Batch-2025-01"
+citation = "Internal calibration vs. VSMOW2 and SLAP2"
+
+[[standards]]
+name = "Lab_Water_1_O"
+d_true = -2.45
+u_true = 0.10
+aliases = ["LW1", "LabWater1"]
+target_column = "d18o"
+category = "working"
+matrix = "water"
+scale = "VSMOW-SLAP"
+lot = "Batch-2025-01"
+citation = "Internal calibration vs. VSMOW2 and SLAP2"
