@@ -1,8 +1,10 @@
 """
 Configuration module for isotope systems and their specific processing rules.
 """
+
 from dataclasses import dataclass, field
-from typing import Dict, Callable
+from typing import Callable, Dict
+
 import pandas as pd
 
 

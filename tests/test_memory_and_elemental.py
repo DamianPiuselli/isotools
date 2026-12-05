@@ -6,6 +6,7 @@ and Phase 5 (Elemental Mass Fraction %C, %N, and C/N Atomic Ratios).
 import os
 import tempfile
 from unittest.mock import patch
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -22,34 +23,40 @@ def test_exclude_first_injections(mock_read):
     rows = []
     # Vial 1: 6 injections of W1
     for i in range(1, 7):
-        rows.append({
-            "Row": i,
-            "Identifier 1": "W1",
-            "Peak Nr": 4,
-            "Ampl 28": 2000.0,
-            "d 18O/16O": -10.0 + (0.5 if i <= 2 else 0.0),
-            "Area 28": 25.0,
-        })
+        rows.append(
+            {
+                "Row": i,
+                "Identifier 1": "W1",
+                "Peak Nr": 4,
+                "Ampl 28": 2000.0,
+                "d 18O/16O": -10.0 + (0.5 if i <= 2 else 0.0),
+                "Area 28": 25.0,
+            }
+        )
     # Vial 2: 6 injections of W2
     for i in range(7, 13):
-        rows.append({
-            "Row": i,
-            "Identifier 1": "W2",
-            "Peak Nr": 4,
-            "Ampl 28": 2000.0,
-            "d 18O/16O": -30.0 + (2.0 if i <= 8 else 0.0),
-            "Area 28": 25.0,
-        })
+        rows.append(
+            {
+                "Row": i,
+                "Identifier 1": "W2",
+                "Peak Nr": 4,
+                "Ampl 28": 2000.0,
+                "d 18O/16O": -30.0 + (2.0 if i <= 8 else 0.0),
+                "Area 28": 25.0,
+            }
+        )
     # Vial 3: W1 again (new contiguous block)
     for i in range(13, 17):
-        rows.append({
-            "Row": i,
-            "Identifier 1": "W1",
-            "Peak Nr": 4,
-            "Ampl 28": 2000.0,
-            "d 18O/16O": -10.0,
-            "Area 28": 25.0,
-        })
+        rows.append(
+            {
+                "Row": i,
+                "Identifier 1": "W1",
+                "Peak Nr": 4,
+                "Ampl 28": 2000.0,
+                "d 18O/16O": -10.0,
+                "Area 28": 25.0,
+            }
+        )
 
     mock_read.return_value = pd.DataFrame(rows)
     batch = Batch("dummy.xls", config=WATER_O)
@@ -64,10 +71,12 @@ def test_exclude_first_injections(mock_read):
 @patch("isotools.utils.readers.pd.read_excel")
 def test_memory_coefficient_validation(mock_read):
     """Verify invalid manual memory coefficients are rejected."""
-    mock_read.return_value = pd.DataFrame([
-        {"Row": 1, "Identifier 1": "W1", "Peak Nr": 4, "d 18O/16O": -10.0, "Ampl 28": 2000.0},
-        {"Row": 2, "Identifier 1": "W2", "Peak Nr": 4, "d 18O/16O": -20.0, "Ampl 28": 2000.0},
-    ])
+    mock_read.return_value = pd.DataFrame(
+        [
+            {"Row": 1, "Identifier 1": "W1", "Peak Nr": 4, "d 18O/16O": -10.0, "Ampl 28": 2000.0},
+            {"Row": 2, "Identifier 1": "W2", "Peak Nr": 4, "d 18O/16O": -20.0, "Ampl 28": 2000.0},
+        ]
+    )
     batch = Batch("dummy.xls", config=WATER_O)
     with pytest.raises(ValueError, match="Memory coefficients"):
         batch.apply_memory_correction(coefficients=[1.2])
@@ -97,14 +106,16 @@ def test_apply_memory_correction_manual_and_auto(mock_read):
                 d_meas = (1.0 - m_j) * true_val + m_j * prev_vial_true
             else:
                 d_meas = true_val
-            rows.append({
-                "Row": row_counter,
-                "Identifier 1": ident,
-                "Peak Nr": 4,
-                "Ampl 28": 2500.0,
-                "d 18O/16O": d_meas,
-                "Area 28": 30.0,
-            })
+            rows.append(
+                {
+                    "Row": row_counter,
+                    "Identifier 1": ident,
+                    "Peak Nr": 4,
+                    "Ampl 28": 2500.0,
+                    "d 18O/16O": d_meas,
+                    "Area 28": 30.0,
+                }
+            )
             row_counter += 1
         prev_vial_true = true_val
 
@@ -138,50 +149,104 @@ def test_calibrate_elemental_composition_and_dual_cn_ratio(mock_read):
     """Verify elemental %C and %N calibration and dual-isotope C/N mass and atomic ratios."""
     # Acetanilide: %C = 71.09, %N = 10.36 -> C/N mass = 6.862, C/N atomic = 8.002
     # Suppose k_C = 0.02 mg C / (V s), k_N = 0.01 mg N / (V s)
-    df_c = pd.DataFrame([
-        {
-            "Row": 1, "Identifier 1": "USGS40", "Peak Nr": 3, "Ampl 44": 2000.0,
-            "d 13C/12C": -26.39, "Area 44": 20.410, "Amount": 1.0,
-        },
-        {
-            "Row": 2, "Identifier 1": "USGS40", "Peak Nr": 3, "Ampl 44": 2000.0,
-            "d 13C/12C": -26.39, "Area 44": 40.820, "Amount": 2.0,
-        },
-        {
-            "Row": 3, "Identifier 1": "Acetanilide", "Peak Nr": 3, "Ampl 44": 2500.0,
-            "d 13C/12C": -29.53, "Area 44": 35.545, "Amount": 1.0,
-        },
-        {
-            "Row": 4, "Identifier 1": "Sample1", "Peak Nr": 3, "Ampl 44": 2200.0,
-            "d 13C/12C": -25.00, "Area 44": 35.545, "Amount": 1.0,
-        },
-        {
-            "Row": 5, "Identifier 1": "Sample1", "Peak Nr": 3, "Ampl 44": 2200.0,
-            "d 13C/12C": -25.10, "Area 44": 35.545, "Amount": 1.0,
-        },
-    ])
-    df_n = pd.DataFrame([
-        {
-            "Row": 1, "Identifier 1": "USGS40", "Peak Nr": 2, "Ampl 28": 1500.0,
-            "d 15N/14N": -4.52, "Area 28": 9.52, "Amount": 1.0,
-        },
-        {
-            "Row": 2, "Identifier 1": "USGS40", "Peak Nr": 2, "Ampl 28": 1500.0,
-            "d 15N/14N": -4.52, "Area 28": 19.04, "Amount": 2.0,
-        },
-        {
-            "Row": 3, "Identifier 1": "Acetanilide", "Peak Nr": 2, "Ampl 28": 1600.0,
-            "d 15N/14N": 1.18, "Area 28": 10.36, "Amount": 1.0,
-        },
-        {
-            "Row": 4, "Identifier 1": "Sample1", "Peak Nr": 2, "Ampl 28": 1600.0,
-            "d 15N/14N": 5.00, "Area 28": 10.36, "Amount": 1.0,
-        },
-        {
-            "Row": 5, "Identifier 1": "Sample1", "Peak Nr": 2, "Ampl 28": 1600.0,
-            "d 15N/14N": 5.10, "Area 28": 10.36, "Amount": 1.0,
-        },
-    ])
+    df_c = pd.DataFrame(
+        [
+            {
+                "Row": 1,
+                "Identifier 1": "USGS40",
+                "Peak Nr": 3,
+                "Ampl 44": 2000.0,
+                "d 13C/12C": -26.39,
+                "Area 44": 20.410,
+                "Amount": 1.0,
+            },
+            {
+                "Row": 2,
+                "Identifier 1": "USGS40",
+                "Peak Nr": 3,
+                "Ampl 44": 2000.0,
+                "d 13C/12C": -26.39,
+                "Area 44": 40.820,
+                "Amount": 2.0,
+            },
+            {
+                "Row": 3,
+                "Identifier 1": "Acetanilide",
+                "Peak Nr": 3,
+                "Ampl 44": 2500.0,
+                "d 13C/12C": -29.53,
+                "Area 44": 35.545,
+                "Amount": 1.0,
+            },
+            {
+                "Row": 4,
+                "Identifier 1": "Sample1",
+                "Peak Nr": 3,
+                "Ampl 44": 2200.0,
+                "d 13C/12C": -25.00,
+                "Area 44": 35.545,
+                "Amount": 1.0,
+            },
+            {
+                "Row": 5,
+                "Identifier 1": "Sample1",
+                "Peak Nr": 3,
+                "Ampl 44": 2200.0,
+                "d 13C/12C": -25.10,
+                "Area 44": 35.545,
+                "Amount": 1.0,
+            },
+        ]
+    )
+    df_n = pd.DataFrame(
+        [
+            {
+                "Row": 1,
+                "Identifier 1": "USGS40",
+                "Peak Nr": 2,
+                "Ampl 28": 1500.0,
+                "d 15N/14N": -4.52,
+                "Area 28": 9.52,
+                "Amount": 1.0,
+            },
+            {
+                "Row": 2,
+                "Identifier 1": "USGS40",
+                "Peak Nr": 2,
+                "Ampl 28": 1500.0,
+                "d 15N/14N": -4.52,
+                "Area 28": 19.04,
+                "Amount": 2.0,
+            },
+            {
+                "Row": 3,
+                "Identifier 1": "Acetanilide",
+                "Peak Nr": 2,
+                "Ampl 28": 1600.0,
+                "d 15N/14N": 1.18,
+                "Area 28": 10.36,
+                "Amount": 1.0,
+            },
+            {
+                "Row": 4,
+                "Identifier 1": "Sample1",
+                "Peak Nr": 2,
+                "Ampl 28": 1600.0,
+                "d 15N/14N": 5.00,
+                "Area 28": 10.36,
+                "Amount": 1.0,
+            },
+            {
+                "Row": 5,
+                "Identifier 1": "Sample1",
+                "Peak Nr": 2,
+                "Ampl 28": 1600.0,
+                "d 15N/14N": 5.10,
+                "Area 28": 10.36,
+                "Amount": 1.0,
+            },
+        ]
+    )
 
     mock_read.return_value = df_c
     batch_c = Batch("dummy_c.xls", config=CARBON_13C)
@@ -223,20 +288,37 @@ def test_elemental_calibration_scoping_no_control_or_alias_hijack(mock_read):
     Verify calibrate_elemental_composition does not fit on QC controls or unregistered
     global aliases (e.g. 'Graphite'), and does not fall through when `standards` is passed.
     """
-    df_c = pd.DataFrame([
-        {
-            "Row": 1, "Identifier 1": "USGS40", "Peak Nr": 3, "Ampl 44": 2000.0,
-            "d 13C/12C": -26.39, "Area 44": 40.82, "Amount": 1.0,
-        },
-        {
-            "Row": 2, "Identifier 1": "Acetanilide", "Peak Nr": 3, "Ampl 44": 2500.0,
-            "d 13C/12C": -29.53, "Area 44": 999.0, "Amount": 1.0,
-        },
-        {
-            "Row": 3, "Identifier 1": "Graphite", "Peak Nr": 3, "Ampl 44": 2500.0,
-            "d 13C/12C": -18.0, "Area 44": 500.0, "Amount": 1.0,
-        },
-    ])
+    df_c = pd.DataFrame(
+        [
+            {
+                "Row": 1,
+                "Identifier 1": "USGS40",
+                "Peak Nr": 3,
+                "Ampl 44": 2000.0,
+                "d 13C/12C": -26.39,
+                "Area 44": 40.82,
+                "Amount": 1.0,
+            },
+            {
+                "Row": 2,
+                "Identifier 1": "Acetanilide",
+                "Peak Nr": 3,
+                "Ampl 44": 2500.0,
+                "d 13C/12C": -29.53,
+                "Area 44": 999.0,
+                "Amount": 1.0,
+            },
+            {
+                "Row": 3,
+                "Identifier 1": "Graphite",
+                "Peak Nr": 3,
+                "Ampl 44": 2500.0,
+                "d 13C/12C": -18.0,
+                "Area 44": 500.0,
+                "Amount": 1.0,
+            },
+        ]
+    )
     mock_read.return_value = df_c
 
     batch = Batch("dummy_c.xls", config=CARBON_13C)

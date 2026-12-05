@@ -1,12 +1,14 @@
 """
 Unit tests for IsodatReader header cleaning, validation, and duplicate alias safety.
 """
+
 from unittest.mock import patch
+
 import pandas as pd
 import pytest
 
+from isotools.config import WATER_H, SystemConfig
 from isotools.utils.readers import IsodatReader
-from isotools.config import SystemConfig, WATER_H
 
 # Allow pytest fixtures to intentionally shadow outer-scope names (e.g. `mock_config`).
 # pylint: disable=redefined-outer-name
@@ -109,13 +111,15 @@ def test_reader_first_match_deduplication(mock_read_excel):
 @patch("pandas.read_excel")
 def test_reader_coerces_string_dtype_numeric_columns(mock_read_excel):
     """Verify pandas StringDtype numeric columns (including Row and Peak Nr) are coerced cleanly."""
-    raw_df = pd.DataFrame({
-        "Row": pd.Series(["1", "2"], dtype="string"),
-        "Identifier 1": pd.Series(["Mar_H", "S1"], dtype="string"),
-        "Peak Nr": pd.Series(["3", "3"], dtype="string"),
-        "d 3H2/2H2": pd.Series(["-0.5", "bad_val"], dtype="string"),
-        "Ampl 2": pd.Series(["2500", "2400"], dtype="string"),
-    })
+    raw_df = pd.DataFrame(
+        {
+            "Row": pd.Series(["1", "2"], dtype="string"),
+            "Identifier 1": pd.Series(["Mar_H", "S1"], dtype="string"),
+            "Peak Nr": pd.Series(["3", "3"], dtype="string"),
+            "d 3H2/2H2": pd.Series(["-0.5", "bad_val"], dtype="string"),
+            "Ampl 2": pd.Series(["2500", "2400"], dtype="string"),
+        }
+    )
     mock_read_excel.return_value = raw_df
 
     reader = IsodatReader(WATER_H)

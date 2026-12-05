@@ -1,15 +1,15 @@
 """
 Matplotlib diagnostic plotting helpers for isotools Batch objects.
 """
+
 from typing import Optional
-import numpy as np
+
 import matplotlib.pyplot as plt
+import numpy as np
 import seaborn as sns
 
 
-def plot_batch_drift(
-    batch, ax: Optional[plt.Axes] = None, use_working: bool = False
-) -> plt.Axes:
+def plot_batch_drift(batch, ax: Optional[plt.Axes] = None, use_working: bool = False) -> plt.Axes:
     """
     Plots target column vs row for all drift monitors with OLS trendlines.
     """
@@ -91,9 +91,7 @@ def plot_batch_calibration(batch, ax: Optional[plt.Axes] = None) -> plt.Axes:
         raise RuntimeError("Run .process() before requesting calibration plot.")
 
     valid_data = batch.replicates[~batch.replicates["excluded"]].copy()
-    valid_data["canonical_name"] = valid_data["sample_name"].apply(
-        lambda x: batch.get_canonical_name(x, batch.anchors)
-    )
+    valid_data["canonical_name"] = valid_data["sample_name"].apply(lambda x: batch.get_canonical_name(x, batch.anchors))
     anchor_data = valid_data[valid_data["canonical_name"].notna()].copy()
     anchor_data["d_true"] = anchor_data["canonical_name"].apply(
         lambda canonical_name: batch.anchors[canonical_name].d_true
@@ -133,11 +131,7 @@ def plot_batch_calibration(batch, ax: Optional[plt.Axes] = None) -> plt.Axes:
         zorder=2,
     )
 
-    txt = (
-        f"Fit Equation (Measured vs True):\n"
-        f"  y = {m:.4f}x + {b:.4f}\n"
-        f"  R² = {batch.strategy.r_squared:.4f}"
-    )
+    txt = f"Fit Equation (Measured vs True):\n  y = {m:.4f}x + {b:.4f}\n  R² = {batch.strategy.r_squared:.4f}"
 
     ax.annotate(
         txt,

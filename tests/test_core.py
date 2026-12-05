@@ -2,15 +2,17 @@
 Unit and integration tests for the Batch controller, CF-IRMS order of operations,
 outlier diagnostics, and standard resolution.
 """
+
 import os
 from unittest.mock import patch
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
 
+from isotools.config import CARBON_13C, NITROGEN, WATER_H
 from isotools.core import Batch
-from isotools.config import NITROGEN, WATER_H, CARBON_13C
 from isotools.models import ReferenceMaterial
 from isotools.standards import DEFAULT_STANDARDS, get_standard, register_standard
 from isotools.strategies import MultiPointLinear, SinglePointOffset, TwoPointLinear
@@ -186,8 +188,14 @@ def test_batch_precision_override(mock_read):
     """
     data = {
         "Identifier 1": [
-            "Mar_H", "Mar_H", "Antartida_H", "Antartida_H",
-            "S_Identical", "S_Identical", "S_Noisy", "S_Noisy",
+            "Mar_H",
+            "Mar_H",
+            "Antartida_H",
+            "Antartida_H",
+            "S_Identical",
+            "S_Identical",
+            "S_Noisy",
+            "S_Noisy",
         ],
         "Peak Nr": [3, 3, 3, 3, 3, 3, 3, 3],
         "d 3H2/2H2": [-10.0, -10.0, -90.0, -90.0, -50.0, -50.0, -55.0, -45.0],
@@ -267,17 +275,12 @@ def test_outlier_detection(mock_read):
 
     assert any("High Variance" in r for r in alerts[alerts["sample_name"] == "VarOut"]["reason"])
     assert any("Amplitude Anomaly" in r for r in alerts[alerts["sample_name"] == "AmpOut"]["reason"])
-    assert not any(
-        "outside expected range" in r for r in alerts[alerts["sample_name"] == "RangeOut"]["reason"]
-    )
+    assert not any("outside expected range" in r for r in alerts[alerts["sample_name"] == "RangeOut"]["reason"])
 
     batch.set_anchors(["Mar_H", "Antartida_H"])
     batch.process(strategy=TwoPointLinear())
     alerts_post = batch.alerts
-    assert any(
-        "outside expected range" in r
-        for r in alerts_post[alerts_post["sample_name"] == "RangeOut"]["reason"]
-    )
+    assert any("outside expected range" in r for r in alerts_post[alerts_post["sample_name"] == "RangeOut"]["reason"])
 
 
 @patch("isotools.utils.readers.pd.read_excel")
@@ -359,9 +362,7 @@ def test_single_replicate_uncertainty_fallback(mock_read):
     batch2.process(TwoPointLinear(), use_method_precision=True)
     alerts2 = batch2.alerts
     reasons2 = (
-        " ".join(alerts2[alerts2["sample_name"] == "SingleSample"]["reason"].tolist())
-        if not alerts2.empty
-        else ""
+        " ".join(alerts2[alerts2["sample_name"] == "SingleSample"]["reason"].tolist()) if not alerts2.empty else ""
     )
     assert "Single Replicate (n=1)" not in reasons2
 

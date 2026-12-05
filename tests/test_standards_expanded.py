@@ -2,9 +2,10 @@
 Unit tests for the expanded IAEA, USGS, and NIST standards registry,
 scale metadata in SystemConfig, and mass_fraction properties.
 """
+
 import pytest
 
-from isotools.config import NITROGEN, WATER_H, WATER_O, CARBON_13C
+from isotools.config import CARBON_13C, NITROGEN, WATER_H, WATER_O
 from isotools.models import ReferenceMaterial
 from isotools.standards import (
     BENZOIC_ACID_C,

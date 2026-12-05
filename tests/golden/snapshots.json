@@ -1,0 +1,676 @@
+{
+  "carbon_full_canonical": {
+    "budget": {
+      "IAEA-CH-6": {
+        "combined_uncertainty": 0.15242433914145756,
+        "pct_anchors": 51.4485251895661,
+        "pct_blank": 1.3581626512606707e-26,
+        "pct_drift": 3.395406628151677e-27,
+        "pct_linearity": 0.0,
+        "pct_measurement": 48.55147481043389,
+        "u_blank": 1.7763568394002505e-15,
+        "u_drift": 8.881784197001252e-16,
+        "u_linearity": 0.0
+      },
+      "NIST8541": {
+        "combined_uncertainty": 0.12991708709489816,
+        "pct_anchors": 55.445942606679466,
+        "pct_blank": 0.0,
+        "pct_drift": 0.0,
+        "pct_linearity": 0.0,
+        "pct_measurement": 44.55405739332053,
+        "u_blank": 0.0,
+        "u_drift": 0.0,
+        "u_linearity": 0.0
+      },
+      "Sample_C1": {
+        "combined_uncertainty": 0.26248155249526745,
+        "pct_anchors": 83.62524115209322,
+        "pct_blank": 0.00028268296614779645,
+        "pct_drift": 2.288396613291978e-06,
+        "pct_linearity": 0.002030543116551731,
+        "pct_measurement": 16.37244333342748,
+        "u_blank": 0.0004413149155054671,
+        "u_drift": 3.970675848385952e-05,
+        "u_linearity": 0.0011827825101331513
+      },
+      "Sample_C2": {
+        "combined_uncertainty": 0.12944234216957154,
+        "pct_anchors": 32.669876981630416,
+        "pct_blank": 0.0016766172901225777,
+        "pct_drift": 0.00033026571275926236,
+        "pct_linearity": 0.00590942748002068,
+        "pct_measurement": 67.3222067078867,
+        "u_blank": 0.0005300213120580793,
+        "u_drift": 0.00023523834050998005,
+        "u_linearity": 0.000995059536547771
+      },
+      "USGS40_C": {
+        "combined_uncertainty": 0.3622774157200865,
+        "pct_anchors": 91.4042449212931,
+        "pct_blank": 0.0001916304833656256,
+        "pct_drift": 1.3124840106076465e-05,
+        "pct_linearity": 0.0008933886596274921,
+        "pct_measurement": 8.594656934723783,
+        "u_blank": 0.0005015030268834467,
+        "u_drift": 0.00013124666348929281,
+        "u_linearity": 0.001082832990212168
+      },
+      "ac benzoico": {
+        "combined_uncertainty": 0.3975616140255344,
+        "pct_anchors": 96.37351008931613,
+        "pct_blank": 6.637447595829811e-05,
+        "pct_drift": 0.0004897294342457682,
+        "pct_linearity": 0.057544885672080284,
+        "pct_measurement": 3.568388921101591,
+        "u_blank": 0.00032389556225416883,
+        "u_drift": 0.0008797971457639164,
+        "u_linearity": 0.009536912781380025
+      }
+    },
+    "params": {
+      "blank_mean_area": 1.52,
+      "blank_mean_delta": -28.0,
+      "drift_slope": 0.07255384493614361,
+      "drift_std_err": 0.00013648805234382563,
+      "elemental_k_factor": 0.0035225255700860655,
+      "elemental_rel_u_k": 0.0025674435591262123,
+      "intercept": -0.4555977448468873,
+      "linearity_slope": -0.013556781876622147,
+      "linearity_std_err": 0.0004033607175739306,
+      "r_squared": 1.0,
+      "slope": 0.9986670640951146,
+      "strategy_name": "TwoPointLinear"
+    },
+    "qaqc": {
+      "USGS40_C": {
+        "Bias": -0.19519708744011766,
+        "En_Score": 0.2677755080920852,
+        "True_Value": -26.39,
+        "Within_Unc": true,
+        "combined_uncertainty": 0.3622774157200865,
+        "corrected_d13c": -26.58519708744012,
+        "u_True": 0.04
+      }
+    },
+    "report": {
+      "IAEA-CH-6": {
+        "combined_uncertainty": 0.15242433914145756,
+        "corrected_d13c": -10.449,
+        "count": 2.0,
+        "u_weight_pct_C": 0.2282887749320335,
+        "weight_pct_C": 41.948247360339195
+      },
+      "NIST8541": {
+        "combined_uncertainty": 0.12991708709489816,
+        "corrected_d13c": -16.05,
+        "count": 3.0,
+        "u_weight_pct_C": 0.3738289030601986,
+        "weight_pct_C": 100.22759422084884
+      },
+      "Sample_C1": {
+        "combined_uncertainty": 0.26248155249526745,
+        "corrected_d13c": -22.37022957224025,
+        "count": 2.0,
+        "u_weight_pct_C": 0.07328581373484741,
+        "weight_pct_C": 28.515051697233172
+      },
+      "Sample_C2": {
+        "combined_uncertainty": 0.12944234216957154,
+        "corrected_d13c": -14.166014071719061,
+        "count": 2.0,
+        "u_weight_pct_C": 0.0748036680879222,
+        "weight_pct_C": 28.964685382802074
+      },
+      "USGS40_C": {
+        "combined_uncertainty": 0.3622774157200865,
+        "corrected_d13c": -26.58519708744012,
+        "count": 2.0,
+        "u_weight_pct_C": 0.22218489686232903,
+        "weight_pct_C": 40.97871413200123
+      },
+      "ac benzoico": {
+        "combined_uncertainty": 0.3975616140255344,
+        "corrected_d13c": -28.304330158134054,
+        "count": 4.0,
+        "u_weight_pct_C": 1.0367394176972422,
+        "weight_pct_C": 68.0559767975228
+      }
+    }
+  },
+  "nitrogen_twopoint_elemental": {
+    "budget": {
+      "Sample_N1": {
+        "combined_uncertainty": 0.1863272777642688,
+        "pct_anchors": 53.26252931701811,
+        "pct_blank": 0.0,
+        "pct_drift": 0.0,
+        "pct_linearity": 0.0,
+        "pct_measurement": 46.73747068298189,
+        "u_blank": 0.0,
+        "u_drift": 0.0,
+        "u_linearity": 0.0
+      },
+      "Sample_N2": {
+        "combined_uncertainty": 0.1899789523410939,
+        "pct_anchors": 35.26046152119403,
+        "pct_blank": 0.0,
+        "pct_drift": 0.0,
+        "pct_linearity": 0.0,
+        "pct_measurement": 64.73953847880597,
+        "u_blank": 0.0,
+        "u_drift": 0.0,
+        "u_linearity": 0.0
+      },
+      "USGS32": {
+        "combined_uncertainty": 0.15281333778899722,
+        "pct_anchors": 49.97028181420311,
+        "pct_blank": 0.0,
+        "pct_drift": 0.0,
+        "pct_linearity": 0.0,
+        "pct_measurement": 50.029718185796895,
+        "u_blank": 0.0,
+        "u_drift": 0.0,
+        "u_linearity": 0.0
+      },
+      "USGS34": {
+        "combined_uncertainty": 0.18270112218460066,
+        "pct_anchors": 64.99999145492512,
+        "pct_blank": 0.0,
+        "pct_drift": 0.0,
+        "pct_linearity": 0.0,
+        "pct_measurement": 35.00000854507486,
+        "u_blank": 0.0,
+        "u_drift": 0.0,
+        "u_linearity": 0.0
+      },
+      "USGS35": {
+        "combined_uncertainty": 0.17973319638575957,
+        "pct_anchors": 63.83454075394055,
+        "pct_blank": 0.0,
+        "pct_drift": 0.0,
+        "pct_linearity": 0.0,
+        "pct_measurement": 36.165459246059456,
+        "u_blank": 0.0,
+        "u_drift": 0.0,
+        "u_linearity": 0.0
+      }
+    },
+    "params": {
+      "elemental_k_factor": 0.0024065610985997492,
+      "elemental_rel_u_k": 0.0004921747383758926,
+      "intercept": -0.03366336633663347,
+      "r_squared": 1.0,
+      "slope": 0.9812981298129813,
+      "strategy_name": "TwoPointLinear"
+    },
+    "qaqc": {
+      "USGS35": {
+        "Bias": 0.09595291479820611,
+        "En_Score": 0.2332584295144532,
+        "True_Value": 2.7,
+        "Within_Unc": true,
+        "combined_uncertainty": 0.17973319638575957,
+        "corrected_d15n": 2.7959529147982063,
+        "u_True": 0.1
+      }
+    },
+    "report": {
+      "Sample_N1": {
+        "combined_uncertainty": 0.1863272777642688,
+        "corrected_d15n": 12.49229260089686,
+        "count": 2.0,
+        "u_weight_pct_N": 0.004541409055448674,
+        "weight_pct_N": 5.598864395892317
+      },
+      "Sample_N2": {
+        "combined_uncertainty": 0.1899789523410939,
+        "corrected_d15n": 45.07668161434978,
+        "count": 1.0,
+        "u_weight_pct_N": 0.0021320074423600783,
+        "weight_pct_N": 4.331809977479549
+      },
+      "USGS32": {
+        "combined_uncertainty": 0.15281333778899722,
+        "corrected_d15n": 180.0,
+        "count": 2.0,
+        "u_weight_pct_N": 0.006837875605956003,
+        "weight_pct_N": 13.861329127723288
+      },
+      "USGS34": {
+        "combined_uncertainty": 0.18270112218460066,
+        "corrected_d15n": -1.8,
+        "count": 2.0,
+        "u_weight_pct_N": 0.006810579329761361,
+        "weight_pct_N": 13.83772631694856
+      },
+      "USGS35": {
+        "combined_uncertainty": 0.17973319638575957,
+        "corrected_d15n": 2.7959529147982063,
+        "count": 2.0,
+        "u_weight_pct_N": 0.008189263952264644,
+        "weight_pct_N": 16.470411151624468
+      }
+    }
+  },
+  "water_18o": {
+    "budget": {
+      "Antartida_O": {
+        "combined_uncertainty": 0.21502598855280977,
+        "pct_anchors": 70.1105614309175,
+        "pct_blank": 0.0,
+        "pct_drift": 0.013994788475197265,
+        "pct_linearity": 0.0,
+        "pct_measurement": 29.875443780607302,
+        "u_blank": 0.0,
+        "u_drift": 0.002543748217821218,
+        "u_linearity": 0.0
+      },
+      "Buenos Aires_O": {
+        "combined_uncertainty": 0.16386162508630528,
+        "pct_anchors": 65.68366886336153,
+        "pct_blank": 0.0,
+        "pct_drift": 0.019776272380936252,
+        "pct_linearity": 0.0,
+        "pct_measurement": 34.29655486425753,
+        "u_blank": 0.0,
+        "u_drift": 0.002304355474989528,
+        "u_linearity": 0.0
+      },
+      "Mar_O": {
+        "combined_uncertainty": 0.24906547061787038,
+        "pct_anchors": 77.72888171750067,
+        "pct_blank": 0.0,
+        "pct_drift": 0.003732919757199346,
+        "pct_linearity": 0.0,
+        "pct_measurement": 22.26738536274214,
+        "u_blank": 0.0,
+        "u_drift": 0.0015217308676479784,
+        "u_linearity": 0.0
+      },
+      "Mendoza_O": {
+        "combined_uncertainty": 0.19551562604048797,
+        "pct_anchors": 63.856448167189534,
+        "pct_blank": 0.0,
+        "pct_drift": 0.008113658661931023,
+        "pct_linearity": 0.0,
+        "pct_measurement": 36.13543817414853,
+        "u_blank": 0.0,
+        "u_drift": 0.0017611236104801975,
+        "u_linearity": 0.0
+      },
+      "Rain_Water_01": {
+        "combined_uncertainty": 0.23192729398142098,
+        "pct_anchors": 48.53055267372024,
+        "pct_blank": 0.0,
+        "pct_drift": 0.10973943813787099,
+        "pct_linearity": 0.0,
+        "pct_measurement": 51.3597078881419,
+        "u_blank": 0.0,
+        "u_drift": 0.007683042348870739,
+        "u_linearity": 0.0
+      },
+      "Rain_Water_02": {
+        "combined_uncertainty": 0.27502593166047157,
+        "pct_anchors": 26.922385786902673,
+        "pct_blank": 0.0,
+        "pct_drift": 0.029505969252432263,
+        "pct_linearity": 0.0,
+        "pct_measurement": 73.04810824384491,
+        "u_blank": 0.0,
+        "u_drift": 0.0047242033941010675,
+        "u_linearity": 0.0
+      },
+      "Rain_Water_03": {
+        "combined_uncertainty": 0.245058858990405,
+        "pct_anchors": 53.14638360918051,
+        "pct_blank": 0.0,
+        "pct_drift": 0.8506907216734613,
+        "pct_linearity": 0.0,
+        "pct_measurement": 46.00292566914603,
+        "u_blank": 0.0,
+        "u_drift": 0.022602488404179777,
+        "u_linearity": 0.0
+      },
+      "Rain_Water_04": {
+        "combined_uncertainty": 0.2165062978386526,
+        "pct_anchors": 39.69280002887748,
+        "pct_blank": 0.0,
+        "pct_drift": 1.3705835657236538,
+        "pct_linearity": 0.0,
+        "pct_measurement": 58.93661640539887,
+        "u_blank": 0.0,
+        "u_drift": 0.02534680909406184,
+        "u_linearity": 0.0
+      },
+      "River_Water_01": {
+        "combined_uncertainty": 0.20879217118921772,
+        "pct_anchors": 35.37774385512815,
+        "pct_blank": 0.0,
+        "pct_drift": 1.2501930648401716,
+        "pct_linearity": 0.0,
+        "pct_measurement": 63.37206308003168,
+        "u_blank": 0.0,
+        "u_drift": 0.023345477064946163,
+        "u_linearity": 0.0
+      },
+      "River_Water_02": {
+        "combined_uncertainty": 0.20792414956780889,
+        "pct_anchors": 35.33355344328178,
+        "pct_blank": 0.0,
+        "pct_drift": 0.7641599045883296,
+        "pct_linearity": 0.0,
+        "pct_measurement": 63.902286652129895,
+        "u_blank": 0.0,
+        "u_drift": 0.018175947396267045,
+        "u_linearity": 0.0
+      },
+      "River_Water_03": {
+        "combined_uncertainty": 0.21167536764441697,
+        "pct_anchors": 38.31644553024788,
+        "pct_blank": 0.0,
+        "pct_drift": 0.02609568947335974,
+        "pct_linearity": 0.0,
+        "pct_measurement": 61.65745878027876,
+        "u_blank": 0.0,
+        "u_drift": 0.003419437818756421,
+        "u_linearity": 0.0
+      },
+      "River_Water_04": {
+        "combined_uncertainty": 0.2244862421174165,
+        "pct_anchors": 45.07020769261671,
+        "pct_blank": 0.0,
+        "pct_drift": 0.10881079697927157,
+        "pct_linearity": 0.0,
+        "pct_measurement": 54.82098151040402,
+        "u_blank": 0.0,
+        "u_drift": 0.00740501129997817,
+        "u_linearity": 0.0
+      }
+    },
+    "params": {
+      "drift_slope": 0.010014583929082069,
+      "drift_std_err": 0.0029815975500562713,
+      "intercept": -1.2211716625991693,
+      "lack_of_fit_pvalue": 0.9964328835976212,
+      "r_squared": 0.9999957392312862,
+      "reduced_chi_squared": 0.0035734937323953298,
+      "residual_std_err": 0.015112527290433731,
+      "slope": 1.021017322861722,
+      "strategy_name": "MultiPointLinear"
+    },
+    "qaqc": {},
+    "report": {
+      "Antartida_O": {
+        "combined_uncertainty": 0.21502598855280977,
+        "corrected_d18o": -12.790064395132303,
+        "count": 4.0
+      },
+      "Buenos Aires_O": {
+        "combined_uncertainty": 0.16386162508630528,
+        "corrected_d18o": -5.450998711091157,
+        "count": 6.0
+      },
+      "Mar_O": {
+        "combined_uncertainty": 0.24906547061787038,
+        "corrected_d18o": -0.023559236227435304,
+        "count": 4.0
+      },
+      "Mendoza_O": {
+        "combined_uncertainty": 0.19551562604048797,
+        "corrected_d18o": -11.346377657549109,
+        "count": 4.0
+      },
+      "Rain_Water_01": {
+        "combined_uncertainty": 0.23192729398142098,
+        "corrected_d18o": -3.1865524194285078,
+        "count": 2.0
+      },
+      "Rain_Water_02": {
+        "combined_uncertainty": 0.27502593166047157,
+        "corrected_d18o": -4.522986038467528,
+        "count": 1.0
+      },
+      "Rain_Water_03": {
+        "combined_uncertainty": 0.245058858990405,
+        "corrected_d18o": -2.168103332007874,
+        "count": 2.0
+      },
+      "Rain_Water_04": {
+        "combined_uncertainty": 0.2165062978386526,
+        "corrected_d18o": -5.078954207219391,
+        "count": 2.0
+      },
+      "River_Water_01": {
+        "combined_uncertainty": 0.20879217118921772,
+        "corrected_d18o": -6.9298206076424735,
+        "count": 2.0
+      },
+      "River_Water_02": {
+        "combined_uncertainty": 0.20792414956780889,
+        "corrected_d18o": -7.5605926361258575,
+        "count": 2.0
+      },
+      "River_Water_03": {
+        "combined_uncertainty": 0.21167536764441697,
+        "corrected_d18o": -9.221305567695088,
+        "count": 2.0
+      },
+      "River_Water_04": {
+        "combined_uncertainty": 0.2244862421174165,
+        "corrected_d18o": -10.965183098457908,
+        "count": 2.0
+      }
+    }
+  },
+  "water_2h": {
+    "budget": {
+      "Antartida_H": {
+        "combined_uncertainty": 1.3879929095405346,
+        "pct_anchors": 73.86736801959034,
+        "pct_blank": 0.0,
+        "pct_drift": 0.00029463529472078154,
+        "pct_linearity": 0.0,
+        "pct_measurement": 26.13233734511494,
+        "u_blank": 0.0,
+        "u_drift": 0.002382482024920307,
+        "u_linearity": 0.0
+      },
+      "Buenos Aires_H": {
+        "combined_uncertainty": 1.0085781731497294,
+        "pct_anchors": 67.00074723204644,
+        "pct_blank": 0.0,
+        "pct_drift": 0.004691229185180044,
+        "pct_linearity": 0.0,
+        "pct_measurement": 32.99456153876838,
+        "u_blank": 0.0,
+        "u_drift": 0.006908008933120158,
+        "u_linearity": 0.0
+      },
+      "Mar_H": {
+        "combined_uncertainty": 1.5738330304001893,
+        "pct_anchors": 72.89899924335793,
+        "pct_blank": 0.0,
+        "pct_drift": 0.0006959088369430916,
+        "pct_linearity": 0.0,
+        "pct_measurement": 27.10030484780512,
+        "u_blank": 0.0,
+        "u_drift": 0.004151784769594602,
+        "u_linearity": 0.0
+      },
+      "Mendoza_H": {
+        "combined_uncertainty": 1.1216658380315223,
+        "pct_anchors": 59.98471766131962,
+        "pct_blank": 0.0,
+        "pct_drift": 1.110240707065236e-05,
+        "pct_linearity": 0.0,
+        "pct_measurement": 40.01527123627331,
+        "u_blank": 0.0,
+        "u_drift": 0.00037374213861340877,
+        "u_linearity": 0.0
+      },
+      "Rain_Water_01": {
+        "combined_uncertainty": 1.4489784736125892,
+        "pct_anchors": 52.042065588654694,
+        "pct_blank": 0.0,
+        "pct_drift": 0.00017555304939333117,
+        "pct_linearity": 0.0,
+        "pct_measurement": 47.957758858295904,
+        "u_blank": 0.0,
+        "u_drift": 0.0019198448024049242,
+        "u_linearity": 0.0
+      },
+      "Rain_Water_02": {
+        "combined_uncertainty": 1.359172109819756,
+        "pct_anchors": 45.49165304481826,
+        "pct_blank": 0.0,
+        "pct_drift": 0.0036614333118636954,
+        "pct_linearity": 0.0,
+        "pct_measurement": 54.50468552186988,
+        "u_blank": 0.0,
+        "u_drift": 0.00822432035078613,
+        "u_linearity": 0.0
+      },
+      "Rain_Water_03": {
+        "combined_uncertainty": 1.5213543086830246,
+        "pct_anchors": 56.30704057170292,
+        "pct_blank": 0.0,
+        "pct_drift": 0.18967877180637904,
+        "pct_linearity": 0.0,
+        "pct_measurement": 43.50328065649071,
+        "u_blank": 0.0,
+        "u_drift": 0.06625821522259656,
+        "u_linearity": 0.0
+      },
+      "Rain_Water_04": {
+        "combined_uncertainty": 1.3278098789996973,
+        "pct_anchors": 42.642547142511674,
+        "pct_blank": 0.0,
+        "pct_drift": 0.2476112466711858,
+        "pct_linearity": 0.0,
+        "pct_measurement": 57.10984161081713,
+        "u_blank": 0.0,
+        "u_drift": 0.0660725516143792,
+        "u_linearity": 0.0
+      },
+      "River_Water_01": {
+        "combined_uncertainty": 1.2671248815100942,
+        "pct_anchors": 37.196932555642704,
+        "pct_blank": 0.0,
+        "pct_drift": 0.09204105533762542,
+        "pct_linearity": 0.0,
+        "pct_measurement": 62.71102638901967,
+        "u_blank": 0.0,
+        "u_drift": 0.03844237524996785,
+        "u_linearity": 0.0
+      },
+      "River_Water_02": {
+        "combined_uncertainty": 1.2577378876580567,
+        "pct_anchors": 36.29018480737462,
+        "pct_blank": 0.0,
+        "pct_drift": 0.05922141718500532,
+        "pct_linearity": 0.0,
+        "pct_measurement": 63.65059377544037,
+        "u_blank": 0.0,
+        "u_drift": 0.030607618644896917,
+        "u_linearity": 0.0
+      },
+      "River_Water_03": {
+        "combined_uncertainty": 1.2885220156385637,
+        "pct_anchors": 39.348695279321085,
+        "pct_blank": 0.0,
+        "pct_drift": 0.005737816290207643,
+        "pct_linearity": 0.0,
+        "pct_measurement": 60.6455669043887,
+        "u_blank": 0.0,
+        "u_drift": 0.009760344862428383,
+        "u_linearity": 0.0
+      },
+      "River_Water_04": {
+        "combined_uncertainty": 1.7044898142864964,
+        "pct_anchors": 30.681492901036474,
+        "pct_blank": 0.0,
+        "pct_drift": 0.004034719951636674,
+        "pct_linearity": 0.0,
+        "pct_measurement": 69.31447237901189,
+        "u_blank": 0.0,
+        "u_drift": 0.010826824779691435,
+        "u_linearity": 0.0
+      }
+    },
+    "params": {
+      "drift_slope": 0.04802344867028864,
+      "drift_std_err": 0.005972018426785527,
+      "intercept": 2.545509152312171,
+      "lack_of_fit_pvalue": 0.9915630470525626,
+      "r_squared": 0.9999923665457868,
+      "reduced_chi_squared": 0.008472745497179055,
+      "residual_std_err": 0.13790919496535609,
+      "slope": 0.986555823490284,
+      "strategy_name": "MultiPointLinear"
+    },
+    "qaqc": {},
+    "report": {
+      "Antartida_H": {
+        "combined_uncertainty": 1.3879929095405346,
+        "corrected_d2h": -95.00956521491375,
+        "count": 4.0
+      },
+      "Buenos Aires_H": {
+        "combined_uncertainty": 1.0085781731497294,
+        "corrected_d2h": -36.90470831848852,
+        "count": 6.0
+      },
+      "Mar_H": {
+        "combined_uncertainty": 1.5738330304001893,
+        "corrected_d2h": -0.5356270020880246,
+        "count": 3.0
+      },
+      "Mendoza_H": {
+        "combined_uncertainty": 1.1216658380315223,
+        "corrected_d2h": -71.92009946450969,
+        "count": 4.0
+      },
+      "Rain_Water_01": {
+        "combined_uncertainty": 1.4489784736125892,
+        "corrected_d2h": -18.659183059946088,
+        "count": 2.0
+      },
+      "Rain_Water_02": {
+        "combined_uncertainty": 1.359172109819756,
+        "corrected_d2h": -28.15033062036874,
+        "count": 2.0
+      },
+      "Rain_Water_03": {
+        "combined_uncertainty": 1.5213543086830246,
+        "corrected_d2h": -12.43625540890113,
+        "count": 2.0
+      },
+      "Rain_Water_04": {
+        "combined_uncertainty": 1.3278098789996973,
+        "corrected_d2h": -32.54362939120669,
+        "count": 2.0
+      },
+      "River_Water_01": {
+        "combined_uncertainty": 1.2671248815100942,
+        "corrected_d2h": -45.07421765284207,
+        "count": 2.0
+      },
+      "River_Water_02": {
+        "combined_uncertainty": 1.2577378876580567,
+        "corrected_d2h": -52.06221238480816,
+        "count": 2.0
+      },
+      "River_Water_03": {
+        "combined_uncertainty": 1.2885220156385637,
+        "corrected_d2h": -65.24513349245535,
+        "count": 2.0
+      },
+      "River_Water_04": {
+        "combined_uncertainty": 1.7044898142864964,
+        "corrected_d2h": -78.35339849387601,
+        "count": 1.0
+      }
+    }
+  }
+}

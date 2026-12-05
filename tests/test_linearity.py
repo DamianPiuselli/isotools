@@ -1,6 +1,7 @@
 """
 Unit tests for mass/intensity linearity evaluation and correction in isotools.
 """
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -91,17 +92,13 @@ def test_apply_linearity_correction_manual_slope(dummy_linearity_file):
     area_col = batch.detect_area_column()
 
     manual_slope = -0.0041
-    batch.apply_linearity_correction(
-        slope=manual_slope, substance_name="ac benzoico", area_ref=100.0
-    )
+    batch.apply_linearity_correction(slope=manual_slope, substance_name="ac benzoico", area_ref=100.0)
 
     assert batch.linearity_correction_applied is True
     assert batch.linearity_slope == manual_slope
     assert batch.linearity_area_ref == 100.0
 
-    expected_row0 = initial_working.iloc[0] - manual_slope * (
-        batch.replicates[area_col].iloc[0] - 100.0
-    )
+    expected_row0 = initial_working.iloc[0] - manual_slope * (batch.replicates[area_col].iloc[0] - 100.0)
     assert pytest.approx(batch.replicates["working_value"].iloc[0], abs=1e-3) == expected_row0
 
 
@@ -125,12 +122,14 @@ def test_linearity_canonical_grouping_and_manual_slope_uncertainty(tmp_path):
     transferred manual slopes do not borrow current-run regression CI/p-value.
     """
     file_path = tmp_path / "alias_linearity.xlsx"
-    df = pd.DataFrame([
-        {"Row": 1, "Identifier 1": "Acetanilide", "Peak Nr": 3, "d 13C/12C": -29.0, "Area 44": 20.0},
-        {"Row": 2, "Identifier 1": "Acetanilida", "Peak Nr": 3, "d 13C/12C": -29.4, "Area 44": 60.0},
-        {"Row": 3, "Identifier 1": "Acetanilide", "Peak Nr": 3, "d 13C/12C": -29.8, "Area 44": 100.0},
-        {"Row": 4, "Identifier 1": "USGS40", "Peak Nr": 3, "d 13C/12C": -26.39, "Area 44": 50.0},
-    ])
+    df = pd.DataFrame(
+        [
+            {"Row": 1, "Identifier 1": "Acetanilide", "Peak Nr": 3, "d 13C/12C": -29.0, "Area 44": 20.0},
+            {"Row": 2, "Identifier 1": "Acetanilida", "Peak Nr": 3, "d 13C/12C": -29.4, "Area 44": 60.0},
+            {"Row": 3, "Identifier 1": "Acetanilide", "Peak Nr": 3, "d 13C/12C": -29.8, "Area 44": 100.0},
+            {"Row": 4, "Identifier 1": "USGS40", "Peak Nr": 3, "d 13C/12C": -26.39, "Area 44": 50.0},
+        ]
+    )
     df.to_excel(file_path, index=False)
 
     batch = Batch(str(file_path), CARBON_13C)

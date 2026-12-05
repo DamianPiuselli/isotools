@@ -1,11 +1,13 @@
 """
 Unit tests for Excel report Parameters sheet export.
 """
+
 from unittest.mock import patch
+
 import pandas as pd
 
-from isotools.core import Batch
 from isotools.config import WATER_H
+from isotools.core import Batch
 from isotools.models import ReferenceMaterial
 from isotools.strategies import TwoPointLinear
 
@@ -47,9 +49,7 @@ def test_parameters_sheet_drift_info(mock_get_std, tmp_path):
     report_path_with_drift = tmp_path / "report_with_drift.xlsx"
     batch.save_report(str(report_path_with_drift))
 
-    params_with_drift = pd.read_excel(
-        report_path_with_drift, sheet_name="Parameters", index_col=0
-    )
+    params_with_drift = pd.read_excel(report_path_with_drift, sheet_name="Parameters", index_col=0)
     assert bool(params_with_drift.loc["Drift Correction Applied", "Value"]) is True
     assert params_with_drift.loc["Drift Monitor Used", "Value"] == "Mar_H"
 
@@ -61,20 +61,30 @@ def test_excel_iso17025_sheets_and_precision(mock_get_std, tmp_path):
 
     data = {
         "Identifier 1": [
-            "Mar_H", "Mar_H",
-            "Baires_H", "Baires_H",
-            "Antartida_H", "Antartida_H",
-            "Mendoza_H", "Mendoza_H",
-            "Unknown_1", "Unknown_1",
+            "Mar_H",
+            "Mar_H",
+            "Baires_H",
+            "Baires_H",
+            "Antartida_H",
+            "Antartida_H",
+            "Mendoza_H",
+            "Mendoza_H",
+            "Unknown_1",
+            "Unknown_1",
         ],
         "Peak Nr": [3] * 10,
         "Ampl 2H": [3000.0] * 10,
         "d 3H2/2H2": [
-            -0.5123, -0.4911,
-            -37.1045, -36.8955,
-            -95.1234, -94.8766,
-            -72.10, -72.04,
-            -50.1234, -49.8766,
+            -0.5123,
+            -0.4911,
+            -37.1045,
+            -36.8955,
+            -95.1234,
+            -94.8766,
+            -72.10,
+            -72.04,
+            -50.1234,
+            -49.8766,
         ],
         "Row": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
     }
@@ -102,18 +112,12 @@ def test_excel_iso17025_sheets_and_precision(mock_get_std, tmp_path):
     batch.save_report(str(rounded_path), round_decimals=2)
 
     xl = pd.ExcelFile(unrounded_path)
-    assert set(xl.sheet_names) == {
-        "Results", "QAQC", "Uncertainty_Budget", "Alerts", "Replicates", "Parameters"
-    }
+    assert set(xl.sheet_names) == {"Results", "QAQC", "Uncertainty_Budget", "Alerts", "Replicates", "Parameters"}
 
     res_unrounded = pd.read_excel(unrounded_path, sheet_name="Results")
     res_rounded = pd.read_excel(rounded_path, sheet_name="Results")
-    val_unrounded = float(
-        res_unrounded.loc[res_unrounded["group_name"] == "Unknown_1", "corrected_d2h"].iloc[0]
-    )
-    val_rounded = float(
-        res_rounded.loc[res_rounded["group_name"] == "Unknown_1", "corrected_d2h"].iloc[0]
-    )
+    val_unrounded = float(res_unrounded.loc[res_unrounded["group_name"] == "Unknown_1", "corrected_d2h"].iloc[0])
+    val_rounded = float(res_rounded.loc[res_rounded["group_name"] == "Unknown_1", "corrected_d2h"].iloc[0])
     assert val_unrounded == batch.get_report(round_decimals=None).loc["Unknown_1", "corrected_d2h"]
     assert round(val_unrounded, 2) == val_rounded
     assert abs(val_unrounded - val_rounded) > 1e-6

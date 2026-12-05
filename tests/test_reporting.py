@@ -1,15 +1,17 @@
 """
 Unit tests for single-isotope and dual-isotope HTML report generation.
 """
+
 from unittest.mock import patch
+
 import pandas as pd
 
 from isotools import (
-    Batch,
     CARBON_13C,
     NITROGEN,
     WATER_H,
     WATER_O,
+    Batch,
     SinglePointOffset,
     TwoPointLinear,
     generate_dual_isotope_html_report,
@@ -189,20 +191,24 @@ def test_dual_isotope_unprocessed_and_cn_metadata(mock_reader_cls, tmp_path):
     Verify dual report handles unprocessed batches without crashing, preserves unmatched
     samples via outer join, avoids duplicate shared metadata, and shows System on alerts.
     """
-    df_c = pd.DataFrame({
-        "row": [1, 2, 3, 4],
-        "sample_name": ["USGS40", "USGS40", "S_Both", "S_CarbonOnly"],
-        "peak_nr": [3] * 4,
-        "d13c": [-26.39, -26.39, -20.0, -25.0],
-        "amp_44": [2000.0] * 4,
-    })
-    df_n = pd.DataFrame({
-        "row": [1, 2, 3, 4],
-        "sample_name": ["USGS40", "USGS40", "S_Both", "S_NitrogenOnly"],
-        "peak_nr": [2] * 4,
-        "d15n": [-4.52, -4.52, 5.0, 8.0],
-        "amp_28": [2000.0] * 4,
-    })
+    df_c = pd.DataFrame(
+        {
+            "row": [1, 2, 3, 4],
+            "sample_name": ["USGS40", "USGS40", "S_Both", "S_CarbonOnly"],
+            "peak_nr": [3] * 4,
+            "d13c": [-26.39, -26.39, -20.0, -25.0],
+            "amp_44": [2000.0] * 4,
+        }
+    )
+    df_n = pd.DataFrame(
+        {
+            "row": [1, 2, 3, 4],
+            "sample_name": ["USGS40", "USGS40", "S_Both", "S_NitrogenOnly"],
+            "peak_nr": [2] * 4,
+            "d15n": [-4.52, -4.52, 5.0, 8.0],
+            "amp_28": [2000.0] * 4,
+        }
+    )
 
     mock_reader_cls.return_value.read.side_effect = [df_c.copy(), df_n.copy()]
     unproc_c = Batch("c.xls", config=CARBON_13C)
@@ -222,10 +228,12 @@ def test_dual_isotope_unprocessed_and_cn_metadata(mock_reader_cls, tmp_path):
     proc_n.set_anchors(["USGS40"])
     proc_n.process(SinglePointOffset())
 
-    meta = pd.DataFrame({
-        "sample_name": ["S_Both", "S_CarbonOnly", "S_NitrogenOnly"],
-        "Site": ["Patagonia", "Pampa", "Andes"],
-    })
+    meta = pd.DataFrame(
+        {
+            "sample_name": ["S_Both", "S_CarbonOnly", "S_NitrogenOnly"],
+            "Site": ["Patagonia", "Pampa", "Andes"],
+        }
+    )
     proc_c.join_metadata(meta)
     proc_n.join_metadata(meta)
 
@@ -246,13 +254,15 @@ def test_dual_isotope_unprocessed_and_cn_metadata(mock_reader_cls, tmp_path):
 @patch("isotools.core.IsodatReader")
 def test_html_report_configurable_lab_branding(mock_reader_cls, tmp_path):
     """Verify default HTML omits hardcoded branding and custom lab_name/logo_path render."""
-    df = pd.DataFrame({
-        "row": [1, 2, 3, 4],
-        "sample_name": ["USGS32", "USGS34", "SampleA", "SampleA"],
-        "peak_nr": [2, 2, 2, 2],
-        "d15n": [180.0, -1.8, 10.0, 10.2],
-        "amp_28": [1500.0, 1500.0, 1500.0, 1500.0],
-    })
+    df = pd.DataFrame(
+        {
+            "row": [1, 2, 3, 4],
+            "sample_name": ["USGS32", "USGS34", "SampleA", "SampleA"],
+            "peak_nr": [2, 2, 2, 2],
+            "d15n": [180.0, -1.8, 10.0, 10.2],
+            "amp_28": [1500.0, 1500.0, 1500.0, 1500.0],
+        }
+    )
     mock_reader_cls.return_value.read.return_value = df
 
     batch = Batch("brand.xls", config=NITROGEN)
@@ -278,13 +288,15 @@ def test_html_report_configurable_lab_branding(mock_reader_cls, tmp_path):
     assert "Custom Isotope Lab" in branded_html
     assert "data:image/png;base64," in branded_html
 
-    df_c = pd.DataFrame({
-        "row": [1, 2, 3, 4],
-        "sample_name": ["USGS40", "USGS41a", "SampleA", "SampleA"],
-        "peak_nr": [2, 2, 2, 2],
-        "d13c": [-26.3, 36.5, -20.0, -20.2],
-        "amp_44": [1500.0, 1500.0, 1500.0, 1500.0],
-    })
+    df_c = pd.DataFrame(
+        {
+            "row": [1, 2, 3, 4],
+            "sample_name": ["USGS40", "USGS41a", "SampleA", "SampleA"],
+            "peak_nr": [2, 2, 2, 2],
+            "d13c": [-26.3, 36.5, -20.0, -20.2],
+            "amp_44": [1500.0, 1500.0, 1500.0, 1500.0],
+        }
+    )
     mock_reader_cls.return_value.read.return_value = df_c
     batch_c = Batch("brand_c.xls", config=CARBON_13C)
     batch_c.set_anchors(["USGS40", "USGS41a"])

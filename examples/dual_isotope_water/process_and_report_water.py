@@ -12,7 +12,9 @@ Demonstrates how to process EA-IRMS water isotope data (2H and 18O) using isotoo
 """
 
 import os
+
 from generate_synthetic_water_data import generate_synthetic_data
+
 from isotools import WATER_H, WATER_O, Batch, MultiPointLinear, generate_dual_isotope_html_report
 
 

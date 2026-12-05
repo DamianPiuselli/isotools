@@ -7,6 +7,7 @@ import os
 import warnings
 from datetime import datetime
 from typing import Optional
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -95,18 +96,10 @@ class QualityControlLog:
         strategy_name = type(batch.strategy).__name__ if batch.strategy else None
         cal_slope = getattr(batch.strategy, "slope", np.nan)
         cal_intercept = getattr(batch.strategy, "intercept", np.nan)
-        blank_area = (
-            batch.blank_info.get("mean_area", np.nan) if batch.blank_info else np.nan
-        )
-        blank_delta = (
-            batch.blank_info.get("mean_delta", np.nan) if batch.blank_info else np.nan
-        )
-        lin_slope = (
-            batch.linearity_info.get("slope", np.nan) if batch.linearity_info else np.nan
-        )
-        drift_slope = (
-            batch.drift_info.get("slope", np.nan) if batch.drift_info else np.nan
-        )
+        blank_area = batch.blank_info.get("mean_area", np.nan) if batch.blank_info else np.nan
+        blank_delta = batch.blank_info.get("mean_delta", np.nan) if batch.blank_info else np.nan
+        lin_slope = batch.linearity_info.get("slope", np.nan) if batch.linearity_info else np.nan
+        drift_slope = batch.drift_info.get("slope", np.nan) if batch.drift_info else np.nan
 
         new_rows = []
         for std_name, row in qaqc_df.iterrows():
@@ -128,9 +121,7 @@ class QualityControlLog:
                     "within_unc": bool(row["Within_Unc"]),
                     "strategy_name": strategy_name,
                     "cal_slope": float(cal_slope) if cal_slope is not None else np.nan,
-                    "cal_intercept": (
-                        float(cal_intercept) if cal_intercept is not None else np.nan
-                    ),
+                    "cal_intercept": (float(cal_intercept) if cal_intercept is not None else np.nan),
                     "blank_mean_area": float(blank_area),
                     "blank_mean_delta": float(blank_delta),
                     "linearity_slope": float(lin_slope),
@@ -146,27 +137,21 @@ class QualityControlLog:
         if os.path.exists(self.filepath) and os.path.getsize(self.filepath) > 0:
             existing_df = self.load()
             if not allow_duplicates and not existing_df.empty:
-                existing_keys = {
-                    self._batch_row_key(r) for _, r in existing_df.iterrows()
-                }
-                keep_mask = [
-                    self._batch_row_key(r) not in existing_keys
-                    for _, r in new_df.iterrows()
-                ]
+                existing_keys = {self._batch_row_key(r) for _, r in existing_df.iterrows()}
+                keep_mask = [self._batch_row_key(r) not in existing_keys for _, r in new_df.iterrows()]
                 skipped = len(new_df) - sum(keep_mask)
                 if skipped:
                     warnings.warn(
                         f"Skipped {skipped} duplicate QA/QC log row(s) already recorded for "
-                        f"'{batch.filename}' ({batch.acquisition_date})."
+                        f"'{batch.filename}' ({batch.acquisition_date}).",
+                        stacklevel=2,
                     )
                 new_df = new_df.loc[keep_mask].reset_index(drop=True)
                 if new_df.empty:
                     return new_df
 
             if list(existing_df.columns) != self.COLUMNS:
-                unified_cols = list(self.COLUMNS) + [
-                    c for c in existing_df.columns if c not in self.COLUMNS
-                ]
+                unified_cols = list(self.COLUMNS) + [c for c in existing_df.columns if c not in self.COLUMNS]
                 combined = pd.concat(
                     [existing_df.reindex(columns=unified_cols), new_df.reindex(columns=unified_cols)],
                     ignore_index=True,
@@ -180,9 +165,7 @@ class QualityControlLog:
         new_df.to_csv(self.filepath, mode="w", header=True, index=False)
         return new_df
 
-    def get_control_history(
-        self, standard_name: str, target_column: Optional[str] = None
-    ) -> pd.DataFrame:
+    def get_control_history(self, standard_name: str, target_column: Optional[str] = None) -> pd.DataFrame:
         """
         Returns the historical QA/QC log entries matching `standard_name`
         (and optionally `target_column`), sorted chronologically by acquisition_date.
@@ -191,15 +174,9 @@ class QualityControlLog:
         if df.empty:
             return df
 
-        mask = (
-            df["standard_name"].astype(str).str.strip().str.lower()
-            == standard_name.strip().lower()
-        )
+        mask = df["standard_name"].astype(str).str.strip().str.lower() == standard_name.strip().lower()
         if target_column:
-            mask = mask & (
-                df["target_column"].astype(str).str.strip().str.lower()
-                == target_column.strip().lower()
-            )
+            mask = mask & (df["target_column"].astype(str).str.strip().str.lower() == target_column.strip().lower())
         hist = df[mask].copy()
         if hist.empty:
             return hist.reset_index(drop=True)
@@ -320,10 +297,7 @@ class QualityControlLog:
         if hist.empty:
             raise ValueError(f"No historical QA/QC records found for '{standard_name}'.")
 
-        x_labels = [
-            f"#{i + 1}: {row['filename']} ({row['acquisition_date']})"
-            for i, row in hist.iterrows()
-        ]
+        x_labels = [f"#{i + 1}: {row['filename']} ({row['acquisition_date']})" for i, row in hist.iterrows()]
         y_vals = hist["measured_value"].values.astype(float)
         y_errs = hist["combined_uncertainty"].values.astype(float)
         true_val = float(hist["true_value"].iloc[-1])
@@ -390,11 +364,8 @@ class QualityControlLog:
             full_html=False,
             include_plotlyjs=False if offline else "cdn",
         )
-        plotly_script = (
-            f'<script>{get_plotlyjs().replace("</", "<\\/")}</script>'
-            if offline
-            else ""
-        )
+        plotly_js = get_plotlyjs().replace("</", "<\\/") if offline else ""
+        plotly_script = f"<script>{plotly_js}</script>" if offline else ""
         table_html = hist.to_html(classes="table", border=0, index=False)
         safe_std = html.escape(str(standard_name))
         safe_tcol = html.escape(t_col)

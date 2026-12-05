@@ -1,12 +1,13 @@
 """
 Core processing logic for IRMS data batches.
 """
+
 # pylint: disable=too-many-lines
+import datetime
 import os
 import re
-import datetime
-from datetime import datetime as dt
 import warnings
+from datetime import datetime as dt
 from typing import Callable, Dict, List, Optional
 
 import numpy as np
@@ -122,12 +123,8 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         self.strategy: Optional[CalibrationStrategy] = None
         self._alerts: pd.DataFrame = pd.DataFrame(columns=["row", "sample_name", "reason"])
         self._acquisition_date: Optional[str] = None
-        self._missing_sample_rows_info: Dict[int, str] = dict(
-            self.replicates.attrs.get("missing_sample_rows_info", {})
-        )
-        self._initial_missing_sample_rows_info: Dict[int, str] = dict(
-            self._missing_sample_rows_info
-        )
+        self._missing_sample_rows_info: Dict[int, str] = dict(self.replicates.attrs.get("missing_sample_rows_info", {}))
+        self._initial_missing_sample_rows_info: Dict[int, str] = dict(self._missing_sample_rows_info)
 
         # 3. Initial Diagnostics
         self.detect_outliers()
@@ -135,7 +132,8 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         if not self._alerts.empty:
             warnings.warn(
                 f"Detected {len(self._alerts)} suspicious data points on initial load. "
-                "Check the .alerts property for details."
+                "Check the .alerts property for details.",
+                stacklevel=2,
             )
 
     @property
@@ -205,11 +203,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
     def is_blank_mask(self, df: pd.DataFrame) -> pd.Series:
         """Returns a boolean Series marking rows that match the active blank identifier."""
-        if (
-            not self.blank_correction_applied
-            or not self._blank_params
-            or "sample_name" not in df.columns
-        ):
+        if not self.blank_correction_applied or not self._blank_params or "sample_name" not in df.columns:
             return pd.Series(False, index=df.index)
         blank_id = str(self._blank_params.get("blank_identifier", "")).strip().lower()
         if not blank_id:
@@ -409,7 +403,8 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         if overlap:
             warnings.warn(
                 f"Standard(s) {overlap} registered as both Anchor and Control. "
-                "Using calibration anchors as trueness controls causes circular QA/QC validation."
+                "Using calibration anchors as trueness controls causes circular QA/QC validation.",
+                stacklevel=2,
             )
 
     def set_anchors(self, names: List[str | ReferenceMaterial]):
@@ -426,9 +421,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         """Registers standards used to monitor analytical DRIFT."""
         self.drift_monitors = self._resolve_standards(names)
 
-    def _resolve_standards(
-        self, names: List[str | ReferenceMaterial]
-    ) -> Dict[str, ReferenceMaterial]:
+    def _resolve_standards(self, names: List[str | ReferenceMaterial]) -> Dict[str, ReferenceMaterial]:
         """Helper to look up standard objects from the registry or accept ReferenceMaterial instances."""
         resolved = {}
         for item in names:
@@ -441,15 +434,11 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                 custom_standards=self.custom_standards,
             )
             if not std:
-                raise ValueError(
-                    f"Standard '{item}' not found in library. Please define it manually."
-                )
+                raise ValueError(f"Standard '{item}' not found in library. Please define it manually.")
             resolved[std.name] = std
         return resolved
 
-    def get_canonical_name(
-        self, raw_name: str, registry: Dict[str, ReferenceMaterial]
-    ) -> Optional[str]:
+    def get_canonical_name(self, raw_name: str, registry: Dict[str, ReferenceMaterial]) -> Optional[str]:
         """
         Maps a potentially messy raw sample name to a canonical standard name
         if it matches any aliases in the provided registry.
@@ -461,9 +450,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
     # --- Stage 0b: Memory / Carryover Correction ---
 
-    def apply_memory_correction(
-        self, coefficients: Optional[List[float]] = None, max_injections: int = 3
-    ):
+    def apply_memory_correction(self, coefficients: Optional[List[float]] = None, max_injections: int = 3):
         """
         Applies sample-to-sample memory (carryover) correction across contiguous vial blocks
         (Stage 0b of CF-IRMS pipeline, following Gröning 2011/2018 & van Geldern & Barth 2012).
@@ -482,9 +469,8 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             for c in coefficients:
                 c_val = float(c)
                 if not 0.0 <= c_val < 1.0:
-                    raise ValueError(
-                        f"Memory coefficients must satisfy 0.0 <= m_j < 1.0 (got {c})."
-                    )
+                    raise ValueError(f"Memory coefficients must satisfy 0.0 <= m_j < 1.0 (got {c}).")
+
         def _enable_memory():
             self._memory_params = {
                 "coefficients": coefficients,
@@ -494,9 +480,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
         self._apply_stage_safely("memory_correction_applied", "_memory_params", _enable_memory)
 
-    def _estimate_memory_coefficients(
-        self, all_sorted: pd.DataFrame, max_injections: int = 3
-    ) -> List[float]:
+    def _estimate_memory_coefficients(self, all_sorted: pd.DataFrame, max_injections: int = 3) -> List[float]:
         """
         Estimates memory coefficients [m_1, m_2, ...] from contiguous vial transitions
         where the step change |d_curr_final - d_prev_final| is significant
@@ -543,9 +527,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                 estimated.append(0.0)
         return estimated
 
-    def _execute_memory_stage(
-        self, coefficients: Optional[List[float]] = None, max_injections: int = 3
-    ):
+    def _execute_memory_stage(self, coefficients: Optional[List[float]] = None, max_injections: int = 3):
         """Internal execution of Stage 0b (Memory Correction) on raw working_value."""
         if self.replicates.empty:
             return
@@ -585,9 +567,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         self.memory_coefficients = coeffs
         self.memory_info = {
             "coefficients": coeffs,
-            "source": "Auto-Estimated from Sequence Step Transitions"
-            if is_auto
-            else "Manual Coefficients",
+            "source": "Auto-Estimated from Sequence Step Transitions" if is_auto else "Manual Coefficients",
         }
 
     # --- Stage 1: Blank Correction ---
@@ -609,9 +589,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         """Backward-compatible alias for find_preferred_area_column."""
         return self.find_preferred_area_column(df)
 
-    def apply_blank_correction(
-        self, blank_identifier: str = "bco cap", area_column: Optional[str] = None
-    ):
+    def apply_blank_correction(self, blank_identifier: str = "bco cap", area_column: Optional[str] = None):
         """
         Applies mass-balance blank correction to working values (Stage 1 of CF-IRMS pipeline).
 
@@ -623,6 +601,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             blank_identifier: Name (or partial alias) of the blank sample.
             area_column: Specific area column to use. If None, auto-detected.
         """
+
         def _enable_blank():
             self._blank_params = {
                 "blank_identifier": blank_identifier,
@@ -632,23 +611,17 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
         self._apply_stage_safely("blank_correction_applied", "_blank_params", _enable_blank)
 
-    def _execute_blank_stage(
-        self, blank_identifier: str = "bco cap", area_column: Optional[str] = None
-    ):
+    def _execute_blank_stage(self, blank_identifier: str = "bco cap", area_column: Optional[str] = None):
         """Internal execution of Stage 1 (Blank Correction)."""
         valid = self.replicates[~self.replicates["excluded"]].copy()
 
-        blank_mask = (
-            valid["sample_name"].str.strip().str.lower() == blank_identifier.strip().lower()
-        )
+        blank_mask = valid["sample_name"].str.strip().str.lower() == blank_identifier.strip().lower()
         blank_rows = valid[blank_mask]
 
         if blank_rows.empty:
             self.blank_correction_applied = False
             self._blank_params = None
-            raise ValueError(
-                f"No valid rows matching blank identifier '{blank_identifier}' found."
-            )
+            raise ValueError(f"No valid rows matching blank identifier '{blank_identifier}' found.")
 
         if area_column is None:
             area_column = self._find_preferred_area_column(self.replicates)
@@ -673,30 +646,22 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         a_net = a_raw - a_blk
         full_blank_mask = self._is_blank_mask(self.replicates)
 
-        invalid_mask = (
-            (~full_blank_mask)
-            & (~self.replicates["excluded"])
-            & a_net.notna()
-            & (a_net <= 0)
-        )
+        invalid_mask = (~full_blank_mask) & (~self.replicates["excluded"]) & a_net.notna() & (a_net <= 0)
         if invalid_mask.any():
-            bad_rows = (
-                self.replicates.loc[invalid_mask, "row"].tolist()
-                if "row" in self.replicates.columns
-                else []
-            )
+            bad_rows = self.replicates.loc[invalid_mask, "row"].tolist() if "row" in self.replicates.columns else []
             warnings.warn(
                 f"Blank subtraction yielded non-positive net peak area (area_net <= 0) "
-                f"for row(s) {bad_rows}. Resulting blank-corrected delta set to NaN."
+                f"for row(s) {bad_rows}. Resulting blank-corrected delta set to NaN.",
+                stacklevel=2,
             )
 
         valid_div = (~full_blank_mask) & a_net.notna() & (a_net > 0)
         d_corr_arr = np.full(len(self.replicates), np.nan, dtype=float)
         d_corr_arr[full_blank_mask.values] = d_raw.values[full_blank_mask.values]
         valid_idx = valid_div.values
-        d_corr_arr[valid_idx] = (
-            a_raw.values[valid_idx] * d_raw.values[valid_idx] - a_blk * d_blk
-        ) / a_net.values[valid_idx]
+        d_corr_arr[valid_idx] = (a_raw.values[valid_idx] * d_raw.values[valid_idx] - a_blk * d_blk) / a_net.values[
+            valid_idx
+        ]
         d_corr = pd.Series(d_corr_arr, index=self.replicates.index)
 
         self.replicates["area_net"] = a_net
@@ -730,8 +695,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         candidates = [
             col
             for col in numeric_cols
-            if any(k in col.lower() for k in ["area", "ampl", "intensity", "signal"])
-            and col != "area_net"
+            if any(k in col.lower() for k in ["area", "ampl", "intensity", "signal"]) and col != "area_net"
         ]
         if candidates:
             area_candidates = [c for c in candidates if "area" in c.lower()]
@@ -739,17 +703,13 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                 return area_candidates[0]
             return candidates[0]
 
-        raise ValueError(
-            "Could not auto-detect numeric peak area/amplitude column. Please specify 'area_column'."
-        )
+        raise ValueError("Could not auto-detect numeric peak area/amplitude column. Please specify 'area_column'.")
 
     def _detect_area_column(self, area_column: Optional[str] = None) -> str:
         """Backward-compatible alias for detect_area_column."""
         return self.detect_area_column(area_column)
 
-    def match_substance_rows(
-        self, valid_data: pd.DataFrame, substance_name: Optional[str]
-    ) -> pd.DataFrame:
+    def match_substance_rows(self, valid_data: pd.DataFrame, substance_name: Optional[str]) -> pd.DataFrame:
         """Filters `valid_data` for rows matching `substance_name` via canonical or alias lookup."""
         if not substance_name:
             return valid_data
@@ -766,16 +726,11 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             )
             sub_canonical = std_obj.name if std_obj else substance_name
 
-        mask = (
-            valid_data["sample_name"].str.strip().str.lower()
-            == sub_canonical.strip().lower()
-        )
+        mask = valid_data["sample_name"].str.strip().str.lower() == sub_canonical.strip().lower()
         if not mask.any() and std_obj:
             mask = valid_data["sample_name"].apply(std_obj.matches)
         if not mask.any():
-            mask = valid_data["sample_name"].str.contains(
-                substance_name, case=False, na=False, regex=False
-            )
+            mask = valid_data["sample_name"].str.contains(substance_name, case=False, na=False, regex=False)
         return valid_data[mask]
 
     def check_linearity(  # pylint: disable=too-many-locals
@@ -810,9 +765,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         filtered = self.match_substance_rows(valid_data, substance_name).copy()
 
         if filtered.empty:
-            return pd.DataFrame(
-                columns=["Slope", "Std_Err", "CI_95", "p_value", "R_squared", "n", "Mean_Area"]
-            )
+            return pd.DataFrame(columns=["Slope", "Std_Err", "CI_95", "p_value", "R_squared", "n", "Mean_Area"])
 
         filtered["_group_name"] = filtered["sample_name"].apply(self._get_group_name)
         results = []
@@ -846,9 +799,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             )
 
         if not results:
-            return pd.DataFrame(
-                columns=["Slope", "Std_Err", "CI_95", "p_value", "R_squared", "n", "Mean_Area"]
-            )
+            return pd.DataFrame(columns=["Slope", "Std_Err", "CI_95", "p_value", "R_squared", "n", "Mean_Area"])
 
         return pd.DataFrame(results).set_index("Substance")
 
@@ -867,9 +818,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             working_value = working_value - slope * (area - area_ref)
         """
         if slope is None and not substance_name:
-            raise ValueError(
-                "Must provide either a direct 'slope' or a 'substance_name' to infer slope."
-            )
+            raise ValueError("Must provide either a direct 'slope' or a 'substance_name' to infer slope.")
         if slope_std_err < 0:
             raise ValueError("slope_std_err cannot be negative.")
 
@@ -883,9 +832,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             }
             self.linearity_correction_applied = True
 
-        self._apply_stage_safely(
-            "linearity_correction_applied", "_linearity_params", _enable_linearity
-        )
+        self._apply_stage_safely("linearity_correction_applied", "_linearity_params", _enable_linearity)
 
     def _execute_linearity_stage(
         self,
@@ -898,9 +845,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         """Internal execution of Stage 2 (Linearity Correction) on post-blank working_value."""
         area_col = self.detect_area_column(area_column)
 
-        self.replicates["pre_linearity_working_value"] = self.replicates[
-            "working_value"
-        ].copy()
+        self.replicates["pre_linearity_working_value"] = self.replicates["working_value"].copy()
 
         std_err = float(slope_std_err)
         ci_95 = None
@@ -908,9 +853,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         r2 = None
 
         is_direct = slope is not None
-        source_str = (
-            "Direct Input (Transferred Slope)" if is_direct else "Inferred from Run Replicates"
-        )
+        source_str = "Direct Input (Transferred Slope)" if is_direct else "Inferred from Run Replicates"
 
         if slope is None:
             stats = self.check_linearity(
@@ -920,13 +863,13 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             )
             if stats.empty:
                 raise ValueError(
-                    f"Could not calculate linearity slope for substance '{substance_name}'. "
-                    "Insufficient data."
+                    f"Could not calculate linearity slope for substance '{substance_name}'. Insufficient data."
                 )
             if len(stats) > 1:
                 warnings.warn(
                     f"Multiple substances {list(stats.index)} matched '{substance_name}' "
-                    f"for linearity regression; using '{stats.index[0]}'."
+                    f"for linearity regression; using '{stats.index[0]}'.",
+                    stacklevel=2,
                 )
             matched_name = stats.index[0]
             slope = float(stats.loc[matched_name, "Slope"])
@@ -941,9 +884,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             ref_mask = non_blank_valid if non_blank_valid.any() else valid_mask
             area_ref = float(self.replicates.loc[ref_mask, area_col].median())
 
-        d_lin = self.replicates["pre_linearity_working_value"] - slope * (
-            self.replicates[area_col] - area_ref
-        )
+        d_lin = self.replicates["pre_linearity_working_value"] - slope * (self.replicates[area_col] - area_ref)
         self.replicates["d_linearity_corrected"] = d_lin
         self.replicates["working_value"] = d_lin
 
@@ -975,15 +916,9 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         """
         Returns the column representing the data state immediately prior to drift correction.
         """
-        if (
-            self.drift_correction_applied
-            and "pre_drift_working_value" in self.replicates.columns
-        ):
+        if self.drift_correction_applied and "pre_drift_working_value" in self.replicates.columns:
             return "pre_drift_working_value"
-        if (
-            self.linearity_correction_applied
-            and "d_linearity_corrected" in self.replicates.columns
-        ):
+        if self.linearity_correction_applied and "d_linearity_corrected" in self.replicates.columns:
             return "d_linearity_corrected"
         if self.blank_correction_applied and "d_blank_corrected" in self.replicates.columns:
             return "d_blank_corrected"
@@ -995,9 +930,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         """Backward-compatible alias for get_pre_drift_column."""
         return self.get_pre_drift_column()
 
-    def check_drift(
-        self, use_working: bool = False, target_col_override: Optional[str] = None
-    ) -> pd.DataFrame:
+    def check_drift(self, use_working: bool = False, target_col_override: Optional[str] = None) -> pd.DataFrame:
         """
         Calculates linear regression (Target vs Row) for all drift monitors.
 
@@ -1051,9 +984,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             )
 
         if not results:
-            return pd.DataFrame(
-                columns=["Slope", "Std_Err", "CI_95", "p_value", "R_squared", "n"]
-            )
+            return pd.DataFrame(columns=["Slope", "Std_Err", "CI_95", "p_value", "R_squared", "n"])
 
         return pd.DataFrame(results).set_index("Standard")
 
@@ -1069,6 +1000,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         Args:
             monitor_name: Name or alias of the drift monitor standard.
         """
+
         def _enable_drift():
             self._drift_params = {"monitor_name": monitor_name}
             self.drift_correction_applied = True
@@ -1079,9 +1011,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         """Internal execution of Stage 3 (Linear Drift Correction) on post-blank/post-linearity working_value."""
         self.replicates["pre_drift_working_value"] = self.replicates["working_value"].copy()
 
-        drift_stats = self.check_drift(
-            use_working=False, target_col_override="pre_drift_working_value"
-        )
+        drift_stats = self.check_drift(use_working=False, target_col_override="pre_drift_working_value")
 
         resolved_monitor = monitor_name
         if resolved_monitor not in drift_stats.index:
@@ -1097,9 +1027,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         p_val = float(drift_stats.loc[resolved_monitor, "p_value"])
         r2 = float(drift_stats.loc[resolved_monitor, "R_squared"])
 
-        d_drift = self.replicates["pre_drift_working_value"] - (
-            slope * self.replicates["row"]
-        )
+        d_drift = self.replicates["pre_drift_working_value"] - (slope * self.replicates["row"])
 
         self.replicates["d_drift_corrected"] = d_drift
         self.replicates["working_value"] = d_drift
@@ -1218,14 +1146,11 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             f"corrected_{self.config.target_column}",
         }
         protected_prefixes = ("d_", "pct_", "var_", "u_", "weight_pct_")
-        skipped = [
-            c
-            for c in meta_df.columns
-            if c in protected_exact or str(c).startswith(protected_prefixes)
-        ]
+        skipped = [c for c in meta_df.columns if c in protected_exact or str(c).startswith(protected_prefixes)]
         if skipped:
             warnings.warn(
-                f"Metadata column(s) {skipped} collide with core analytical columns and were skipped."
+                f"Metadata column(s) {skipped} collide with core analytical columns and were skipped.",
+                stacklevel=2,
             )
         return [c for c in meta_df.columns if c not in skipped]
 
@@ -1258,9 +1183,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         if old_cols:
             self.replicates = self.replicates.drop(columns=old_cols)
         if self.summary is not None and self._metadata_cols:
-            self.summary = self.summary.drop(
-                columns=[c for c in self._metadata_cols if c in self.summary.columns]
-            )
+            self.summary = self.summary.drop(columns=[c for c in self._metadata_cols if c in self.summary.columns])
 
         new_cols = self._filter_metadata_columns(meta_df)
         self.metadata = meta_df[new_cols].copy()
@@ -1293,16 +1216,11 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         u_lin_map = {}
         u_drift_map = {}
 
-        mean_anchor_row = (
-            float(anchor_rows["row"].mean()) if not anchor_rows.empty else 0.0
-        )
+        mean_anchor_row = float(anchor_rows["row"].mean()) if not anchor_rows.empty else 0.0
 
         pre_blank_col = (
             "d_memory_corrected"
-            if (
-                self.memory_correction_applied
-                and "d_memory_corrected" in summary_data.columns
-            )
+            if (self.memory_correction_applied and "d_memory_corrected" in summary_data.columns)
             else self.config.target_column
         )
 
@@ -1319,21 +1237,16 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                     a_raw_mean = float(grp[area_col].mean())
                     d_raw_mean = float(grp[pre_blank_col].mean())
                     if a_raw_mean > a_blk:
+
                         def blank_model(args, a_s=a_raw_mean, d_s=d_raw_mean):
                             ab, db = args
                             return (a_s * d_s - ab * db) / (a_s - ab)
 
-                        _, u_b = propagate_kragten(
-                            blank_model, [a_blk, d_blk], [u_a_blk, u_d_blk]
-                        )
+                        _, u_b = propagate_kragten(blank_model, [a_blk, d_blk], [u_a_blk, u_d_blk])
             u_blank_map[gname] = float(u_b)
 
             u_l = 0.0
-            if (
-                self.linearity_correction_applied
-                and self.linearity_std_err
-                and self.linearity_info
-            ):
+            if self.linearity_correction_applied and self.linearity_std_err and self.linearity_info:
                 area_col = self.linearity_info["area_column"]
                 area_ref = self.linearity_area_ref or 0.0
                 if area_col in grp.columns:
@@ -1366,10 +1279,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
         pre_blank_col = (
             "d_memory_corrected"
-            if (
-                self.memory_correction_applied
-                and "d_memory_corrected" in summary_data.columns
-            )
+            if (self.memory_correction_applied and "d_memory_corrected" in summary_data.columns)
             else self.config.target_column
         )
         base_vals = summary_data[pre_blank_col].values.astype(float)
@@ -1389,23 +1299,17 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                 a_lin_arr = summary_data[lin_area_col].values.astype(float)
             area_ref_val = float(self.linearity_area_ref or 0.0)
 
-        row_arr = (
-            summary_data["row"].values.astype(float)
-            if "row" in summary_data.columns
-            else None
-        )
+        row_arr = summary_data["row"].values.astype(float) if "row" in summary_data.columns else None
 
-        def eval_predictions(
-            a_blk_val: float, d_blk_val: float, m_lin_val: float, m_drift_val: float
-        ) -> np.ndarray:
+        def eval_predictions(a_blk_val: float, d_blk_val: float, m_lin_val: float, m_drift_val: float) -> np.ndarray:
             vals = base_vals.copy()
             if has_blank and a_raw_blk is not None:
                 a_net_arr = a_raw_blk - a_blk_val
                 valid_div = (~np.isnan(a_net_arr)) & (a_net_arr > 0)
                 new_vals = np.full_like(vals, np.nan)
-                new_vals[valid_div] = (
-                    a_raw_blk[valid_div] * vals[valid_div] - a_blk_val * d_blk_val
-                ) / a_net_arr[valid_div]
+                new_vals[valid_div] = (a_raw_blk[valid_div] * vals[valid_div] - a_blk_val * d_blk_val) / a_net_arr[
+                    valid_div
+                ]
                 vals = new_vals
             if self.linearity_correction_applied and a_lin_arr is not None:
                 vals = vals - m_lin_val * (a_lin_arr - area_ref_val)
@@ -1430,9 +1334,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         try:
             anchor_names, _, anchor_trues = self.strategy.get_anchor_arrays()
         except NotImplementedError:
-            return self._compute_legacy_precalibration_uncertainties(
-                summary_data, anchor_rows
-            )
+            return self._compute_legacy_precalibration_uncertainties(summary_data, anchor_rows)
 
         eval_fn, a_raw_blk, a_lin_arr, row_arr = self._build_joint_precal_context(
             summary_data, anchor_names, anchor_trues
@@ -1470,15 +1372,11 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
         # 2. Joint Linearity Slope Uncertainty (invariant to area_ref)
         if self.linearity_correction_applied and self.linearity_std_err and a_lin_arr is not None:
-            var_linearity = np.nan_to_num(
-                central_diff(2, float(self.linearity_std_err)) ** 2, nan=0.0
-            )
+            var_linearity = np.nan_to_num(central_diff(2, float(self.linearity_std_err)) ** 2, nan=0.0)
 
         # 3. Joint Drift Slope Uncertainty
         if self.drift_correction_applied and self.drift_std_err and row_arr is not None:
-            var_drift = np.nan_to_num(
-                central_diff(3, float(self.drift_std_err)) ** 2, nan=0.0
-            )
+            var_drift = np.nan_to_num(central_diff(3, float(self.drift_std_err)) ** 2, nan=0.0)
 
         self.summary["var_blank"] = var_blank
         self.summary["var_linearity"] = var_linearity
@@ -1522,8 +1420,8 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
         if not self._alerts.empty:
             warnings.warn(
-                f"Detected {len(self._alerts)} suspicious data points. "
-                "Check the .alerts property for details."
+                f"Detected {len(self._alerts)} suspicious data points. Check the .alerts property for details.",
+                stacklevel=2,
             )
 
         valid_data = self.replicates[~self.replicates["excluded"]].copy()
@@ -1536,12 +1434,8 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         if anchor_rows.empty:
             raise ValueError("No rows matched the provided Anchor Standards.")
 
-        anchor_stats = anchor_rows.groupby("canonical_name")["working_value"].agg(
-            ["mean", "sem", "count"]
-        )
-        _, anchor_stats["sem"] = self._compute_measurement_uncertainties(
-            anchor_stats, use_method_precision
-        )
+        anchor_stats = anchor_rows.groupby("canonical_name")["working_value"].agg(["mean", "sem", "count"])
+        _, anchor_stats["sem"] = self._compute_measurement_uncertainties(anchor_stats, use_method_precision)
 
         strategy.fit(anchor_stats, self.anchors)
 
@@ -1551,19 +1445,15 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             self.replicates = self.replicates.drop(columns=[norm_col])
 
         self.replicates = strategy.apply(self.replicates, "working_value")
-        self.replicates = self.replicates.rename(
-            columns={"corrected_working_value": norm_col}
-        )
+        self.replicates = self.replicates.rename(columns={"corrected_working_value": norm_col})
 
         summary_data = self.replicates[~self.replicates["excluded"]].copy()
         summary_data = summary_data[~self._is_blank_mask(summary_data)].copy()
         summary_data["group_name"] = summary_data["sample_name"].apply(self._get_group_name)
 
-        self.summary = summary_data.groupby("group_name")["working_value"].agg(
-            ["mean", "sem", "count"]
-        )
-        self.summary["sem"], self.summary["u_measurement"] = (
-            self._compute_measurement_uncertainties(self.summary, use_method_precision)
+        self.summary = summary_data.groupby("group_name")["working_value"].agg(["mean", "sem", "count"])
+        self.summary["sem"], self.summary["u_measurement"] = self._compute_measurement_uncertainties(
+            self.summary, use_method_precision
         )
 
         # Compute pre-calibration uncertainty terms (u_blank, u_linearity, u_drift)
@@ -1585,8 +1475,8 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         self.detect_outliers()
         if not self._alerts.empty:
             warnings.warn(
-                "Detected suspicious data points after processing. "
-                "Check the .alerts property for details."
+                "Detected suspicious data points after processing. Check the .alerts property for details.",
+                stacklevel=2,
             )
 
     # --- Reporting ---
@@ -1670,9 +1560,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                 row["u_True"] = std_obj.u_true
                 bias_val = float(row[target_col] - std_obj.d_true)
                 row["Bias"] = bias_val
-                u_bias = float(
-                    np.sqrt(row["combined_uncertainty"] ** 2 + std_obj.u_true**2)
-                )
+                u_bias = float(np.sqrt(row["combined_uncertainty"] ** 2 + std_obj.u_true**2))
                 if u_bias > 0:
                     en_score = abs(bias_val) / (2.0 * u_bias)
                 elif bias_val == 0.0:

@@ -110,11 +110,13 @@ Analytical batches often require correlation with field metadata (sampling dates
 ```python
 import pandas as pd
 
-meta_df = pd.DataFrame({
-    "sample_name": ["Sample_01", "Sample_02"],
-    "Site": ["Patagonia", "Pampa"],
-    "Depth_cm": [15, 30],
-})
+meta_df = pd.DataFrame(
+    {
+        "sample_name": ["Sample_01", "Sample_02"],
+        "Site": ["Patagonia", "Pampa"],
+        "Depth_cm": [15, 30],
+    }
+)
 
 batch.join_metadata(meta_df, on="sample_name")
 ```

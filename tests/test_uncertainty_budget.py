@@ -3,6 +3,7 @@ Tests for Phase 2: Full-Pipeline Kragten Uncertainty & Uncertainty Budget Decomp
 """
 
 from unittest.mock import patch
+
 import pandas as pd
 import pytest
 
@@ -15,6 +16,7 @@ from isotools.utils.kragten import propagate_kragten, propagate_kragten_budget
 
 def test_propagate_kragten_budget_linear_function():
     """Verify propagate_kragten_budget matches propagate_kragten and variance shares sum to 100%."""
+
     def model(p):
         return 2.0 * p[0] - 3.0 * p[1]
 
@@ -24,18 +26,16 @@ def test_propagate_kragten_budget_linear_function():
     u_y = 0.2
 
     y0, u_comb = propagate_kragten(model, [x_val, y_val], [u_x, u_y])
-    y0_b, u_comb_b, contribs = propagate_kragten_budget(
-        model, [x_val, y_val], [u_x, u_y], param_names=["x", "y"]
-    )
+    y0_b, u_comb_b, contribs = propagate_kragten_budget(model, [x_val, y_val], [u_x, u_y], param_names=["x", "y"])
 
     assert y0 == pytest.approx(y0_b)
     assert u_comb == pytest.approx(u_comb_b)
     # Variance of (2x - 3y) is 4 * u_x^2 + 9 * u_y^2
-    expected_var_x = 4.0 * (u_x ** 2)
-    expected_var_y = 9.0 * (u_y ** 2)
+    expected_var_x = 4.0 * (u_x**2)
+    expected_var_y = 9.0 * (u_y**2)
     assert contribs["x"] == pytest.approx(expected_var_x, rel=1e-5)
     assert contribs["y"] == pytest.approx(expected_var_y, rel=1e-5)
-    assert contribs["x"] + contribs["y"] == pytest.approx(u_comb_b ** 2, rel=1e-5)
+    assert contribs["x"] + contribs["y"] == pytest.approx(u_comb_b**2, rel=1e-5)
 
 
 def test_multipoint_linear_firms_kragten_and_lack_of_fit_diagnostic():
@@ -60,9 +60,7 @@ def test_multipoint_linear_firms_kragten_and_lack_of_fit_diagnostic():
     assert strat_collinear.reduced_chi_squared == pytest.approx(0.0, abs=1e-10)
     assert strat_collinear.lack_of_fit_pvalue == pytest.approx(1.0)
 
-    summary_collinear = pd.DataFrame(
-        {"mean": [-10.0], "sem": [0.05]}, index=["S1"]
-    )
+    summary_collinear = pd.DataFrame({"mean": [-10.0], "sem": [0.05]}, index=["S1"])
     res_collinear = strat_collinear.propagate(summary_collinear, target_col="d13c")
     assert "pct_fit_residual" not in res_collinear.columns
 
@@ -95,9 +93,7 @@ def test_multipoint_linear_firms_kragten_and_lack_of_fit_diagnostic():
 
     assert batch.strategy.lack_of_fit_pvalue < 0.05
     assert "pct_fit_residual" not in batch.uncertainty_budget.columns
-    assert any(
-        "Calibration Lack-of-Fit" in r for r in batch.alerts["reason"].tolist()
-    )
+    assert any("Calibration Lack-of-Fit" in r for r in batch.alerts["reason"].tolist())
 
 
 @patch("isotools.utils.readers.pd.read_excel")
@@ -106,58 +102,70 @@ def test_full_pipeline_uncertainty_budget_in_batch(mock_read):
     rows = []
     # Blanks
     for i in range(1, 4):
-        rows.append({
-            "Row": i,
-            "Identifier 1": "blank",
-            "Peak Nr": 2,
-            "Ampl 28": 50.0 + (i - 2) * 5.0,
-            "d 15N/14N": -5.0 + (i - 2) * 0.4,
-            "Area All": 2.0 + (i - 2) * 0.2,
-        })
+        rows.append(
+            {
+                "Row": i,
+                "Identifier 1": "blank",
+                "Peak Nr": 2,
+                "Ampl 28": 50.0 + (i - 2) * 5.0,
+                "d 15N/14N": -5.0 + (i - 2) * 0.4,
+                "Area All": 2.0 + (i - 2) * 0.2,
+            }
+        )
     # Anchors USGS34 and USGS32
     for i in range(4, 7):
-        rows.append({
-            "Row": i,
-            "Identifier 1": "USGS34",
-            "Peak Nr": 2,
-            "Ampl 28": 1500.0,
-            "d 15N/14N": -1.8 + (i - 5) * 0.1,
-            "Area All": 20.0,
-        })
+        rows.append(
+            {
+                "Row": i,
+                "Identifier 1": "USGS34",
+                "Peak Nr": 2,
+                "Ampl 28": 1500.0,
+                "d 15N/14N": -1.8 + (i - 5) * 0.1,
+                "Area All": 20.0,
+            }
+        )
     for i in range(7, 10):
-        rows.append({
-            "Row": i,
-            "Identifier 1": "USGS32",
-            "Peak Nr": 2,
-            "Ampl 28": 1500.0,
-            "d 15N/14N": 180.0 + (i - 8) * 0.1,
-            "Area All": 20.0,
-        })
+        rows.append(
+            {
+                "Row": i,
+                "Identifier 1": "USGS32",
+                "Peak Nr": 2,
+                "Ampl 28": 1500.0,
+                "d 15N/14N": 180.0 + (i - 8) * 0.1,
+                "Area All": 20.0,
+            }
+        )
     # Linearity & Drift monitor USGS35 across rows and amplitudes
-    for idx, (row_num, area_val, d_val) in enumerate([
-        (10, 10.0, 2.5),
-        (11, 20.0, 2.7),
-        (12, 30.0, 3.0),
-        (13, 20.0, 2.9),
-    ]):
-        rows.append({
-            "Row": row_num,
-            "Identifier 1": "USGS35",
-            "Peak Nr": 2,
-            "Ampl 28": 1000.0 + idx * 200.0,
-            "d 15N/14N": d_val,
-            "Area All": area_val,
-        })
+    for idx, (row_num, area_val, d_val) in enumerate(
+        [
+            (10, 10.0, 2.5),
+            (11, 20.0, 2.7),
+            (12, 30.0, 3.0),
+            (13, 20.0, 2.9),
+        ]
+    ):
+        rows.append(
+            {
+                "Row": row_num,
+                "Identifier 1": "USGS35",
+                "Peak Nr": 2,
+                "Ampl 28": 1000.0 + idx * 200.0,
+                "d 15N/14N": d_val,
+                "Area All": area_val,
+            }
+        )
     # Sample S1
     for i in range(14, 17):
-        rows.append({
-            "Row": i,
-            "Identifier 1": "S1",
-            "Peak Nr": 2,
-            "Ampl 28": 1200.0,
-            "d 15N/14N": 10.0 + (i - 15) * 0.15,
-            "Area All": 15.0,
-        })
+        rows.append(
+            {
+                "Row": i,
+                "Identifier 1": "S1",
+                "Peak Nr": 2,
+                "Ampl 28": 1200.0,
+                "d 15N/14N": 10.0 + (i - 15) * 0.15,
+                "Area All": 15.0,
+            }
+        )
 
     mock_read.return_value = pd.DataFrame(rows)
     batch = Batch("dummy.xls", config=NITROGEN)
@@ -175,8 +183,11 @@ def test_full_pipeline_uncertainty_budget_in_batch(mock_read):
     assert "S1" in budget.index
 
     pct_cols = (
-        "pct_measurement", "pct_anchors",
-        "pct_blank", "pct_linearity", "pct_drift",
+        "pct_measurement",
+        "pct_anchors",
+        "pct_blank",
+        "pct_linearity",
+        "pct_drift",
     )
     for col in pct_cols:
         assert col in budget.columns

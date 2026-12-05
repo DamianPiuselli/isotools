@@ -1,13 +1,15 @@
 """
 Unit tests for analytical drift evaluation, plotting, and linear drift correction.
 """
+
 from unittest.mock import patch
+
 import matplotlib.pyplot as plt
 import pandas as pd
 import pytest
 
-from isotools.core import Batch
 from isotools.config import WATER_H
+from isotools.core import Batch
 from isotools.models import ReferenceMaterial
 
 # pylint: disable=redefined-outer-name
@@ -41,12 +43,8 @@ def test_drift_calculation(mock_read, drift_data):
     mock_read.return_value = drift_data
 
     with patch("isotools.core.get_standard") as mock_get_std:
-        ba_std = ReferenceMaterial(
-            name="Buenos Aires", d_true=-40.0, u_true=0.5, aliases=["buenos aires"]
-        )
-        mock_get_std.side_effect = (
-            lambda name, *args, **kwargs: ba_std if name.lower() == "buenos aires" else None
-        )
+        ba_std = ReferenceMaterial(name="Buenos Aires", d_true=-40.0, u_true=0.5, aliases=["buenos aires"])
+        mock_get_std.side_effect = lambda name, *args, **kwargs: ba_std if name.lower() == "buenos aires" else None
 
         batch = Batch("dummy.xls", config=WATER_H)
         batch.set_drift_monitors(["Buenos Aires"])
@@ -118,9 +116,7 @@ def test_drift_tracking_attributes(mock_read, drift_data):
 
 def test_drift_no_monitors():
     with patch("isotools.utils.readers.pd.read_excel") as mock_read:
-        mock_read.return_value = pd.DataFrame(
-            {"Identifier 1": ["S1"], "Peak Nr": [3], "d 3H2/2H2": [0], "Row": [1]}
-        )
+        mock_read.return_value = pd.DataFrame({"Identifier 1": ["S1"], "Peak Nr": [3], "d 3H2/2H2": [0], "Row": [1]})
         batch = Batch("dummy.xls", config=WATER_H)
         with pytest.raises(ValueError, match="No drift monitors set"):
             batch.check_drift()
@@ -134,12 +130,14 @@ def test_drift_nan_constant_row_and_rollback_safety(mock_read, drift_data):
     """
     df_with_nan = drift_data.copy()
     df_with_nan.loc[0, "d 3H2/2H2"] = float("nan")
-    df_const = pd.DataFrame({
-        "Identifier 1": ["Mar_H"] * 4,
-        "Peak Nr": [3] * 4,
-        "d 3H2/2H2": [-0.5, -0.4, -0.6, -0.5],
-        "Row": [99, 99, 99, 99],
-    })
+    df_const = pd.DataFrame(
+        {
+            "Identifier 1": ["Mar_H"] * 4,
+            "Peak Nr": [3] * 4,
+            "d 3H2/2H2": [-0.5, -0.4, -0.6, -0.5],
+            "Row": [99, 99, 99, 99],
+        }
+    )
     df_all = pd.concat([df_with_nan, df_const], ignore_index=True)
     mock_read.return_value = df_all
 

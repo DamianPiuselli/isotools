@@ -1,7 +1,9 @@
 """
 Excel reporting module for exporting Batch results and metadata to multi-sheet Excel workbooks.
 """
+
 from typing import Optional
+
 import pandas as pd
 
 
@@ -29,32 +31,20 @@ def _build_parameters_dict(batch) -> dict:
         "Drift Monitors": ", ".join(batch.drift_monitors.keys()),
         "Memory Correction Applied": mem_applied,
         "Memory Coefficients": (
-            str(batch.memory_coefficients)
-            if mem_applied and batch.memory_coefficients
-            else "None"
+            str(batch.memory_coefficients) if mem_applied and batch.memory_coefficients else "None"
         ),
         "Blank Correction Applied": blank_applied,
-        "Blank Identifier": (
-            batch.blank_info["identifier"] if blank_applied and batch.blank_info else "None"
-        ),
+        "Blank Identifier": (batch.blank_info["identifier"] if blank_applied and batch.blank_info else "None"),
         "Linearity Correction Applied": lin_applied,
         "Linearity Slope": batch.linearity_slope if lin_applied else "None",
-        "Linearity Slope 95% CI": (
-            getattr(batch, "linearity_ci95", "None") if lin_applied else "None"
-        ),
-        "Linearity Slope Source": (
-            getattr(batch, "linearity_source", "None") if lin_applied else "None"
-        ),
-        "Linearity Reference Substance": (
-            batch.linearity_substance_used if lin_applied else "None"
-        ),
+        "Linearity Slope 95% CI": (getattr(batch, "linearity_ci95", "None") if lin_applied else "None"),
+        "Linearity Slope Source": (getattr(batch, "linearity_source", "None") if lin_applied else "None"),
+        "Linearity Reference Substance": (batch.linearity_substance_used if lin_applied else "None"),
         "Linearity Ref Area": batch.linearity_area_ref if lin_applied else "None",
         "Drift Correction Applied": drift_applied,
         "Drift Monitor Used": batch.drift_monitor_used if drift_applied else "None",
         "Drift Slope": getattr(batch, "drift_slope", "None") if drift_applied else "None",
-        "Drift Slope 95% CI": (
-            getattr(batch, "drift_ci95", "None") if drift_applied else "None"
-        ),
+        "Drift Slope 95% CI": (getattr(batch, "drift_ci95", "None") if drift_applied else "None"),
         "Elemental Calibration Applied": elem_applied,
     }
 
@@ -72,22 +62,14 @@ def _build_parameters_dict(batch) -> dict:
         params["Intercept"] = getattr(batch.strategy, "intercept", "N/A")
         params["R_squared"] = getattr(batch.strategy, "r_squared", "N/A")
         if hasattr(batch.strategy, "residual_std_err"):
-            params["Residual Std Err (s_y/x)"] = getattr(
-                batch.strategy, "residual_std_err", "N/A"
-            )
-            params["Lack-of-Fit Reduced Chi2"] = getattr(
-                batch.strategy, "reduced_chi_squared", "N/A"
-            )
-            params["Lack-of-Fit p-value"] = getattr(
-                batch.strategy, "lack_of_fit_pvalue", "N/A"
-            )
+            params["Residual Std Err (s_y/x)"] = getattr(batch.strategy, "residual_std_err", "N/A")
+            params["Lack-of-Fit Reduced Chi2"] = getattr(batch.strategy, "reduced_chi_squared", "N/A")
+            params["Lack-of-Fit p-value"] = getattr(batch.strategy, "lack_of_fit_pvalue", "N/A")
 
     return params
 
 
-def export_batch_to_excel(
-    batch, filepath: str, round_decimals: Optional[int] = None
-):
+def export_batch_to_excel(batch, filepath: str, round_decimals: Optional[int] = None):
     """
     Exports Results, QAQC, Uncertainty_Budget, Alerts, Replicates, and Parameters
     tables of a Batch object to a multi-sheet ISO 17025 Excel workbook.
@@ -101,16 +83,8 @@ def export_batch_to_excel(
     if batch.summary is None:
         raise RuntimeError("Run .process() before exporting the report.")
 
-    results_df = (
-        batch.get_report(round_decimals=round_decimals)
-        if hasattr(batch, "get_report")
-        else batch.report
-    )
-    qaqc_df = (
-        batch.get_qaqc(round_decimals=round_decimals)
-        if hasattr(batch, "get_qaqc")
-        else batch.qaqc
-    )
+    results_df = batch.get_report(round_decimals=round_decimals) if hasattr(batch, "get_report") else batch.report
+    qaqc_df = batch.get_qaqc(round_decimals=round_decimals) if hasattr(batch, "get_qaqc") else batch.qaqc
     budget_df = batch.uncertainty_budget
     alerts_df = getattr(batch, "alerts", pd.DataFrame())
     replicates_df = getattr(batch, "replicates", pd.DataFrame())

@@ -1,7 +1,9 @@
 """
 Standard normalization strategies for IRMS data.
 """
+
 from typing import Dict, List, Tuple
+
 import numpy as np
 import pandas as pd
 from scipy import stats as sp_stats
@@ -32,31 +34,21 @@ def _append_budget_columns(
     if "var_blank" in summary_df.columns:
         var_blank = summary_df["var_blank"].fillna(0.0).values.astype(float)
     else:
-        u_blank_w = (
-            summary_df["u_blank"].fillna(0.0).values
-            if "u_blank" in summary_df.columns
-            else np.zeros(n_rows)
-        )
+        u_blank_w = summary_df["u_blank"].fillna(0.0).values if "u_blank" in summary_df.columns else np.zeros(n_rows)
         var_blank = (u_blank_w**2) * inv_m2
 
     if "var_linearity" in summary_df.columns:
         var_lin = summary_df["var_linearity"].fillna(0.0).values.astype(float)
     else:
         u_lin_w = (
-            summary_df["u_linearity"].fillna(0.0).values
-            if "u_linearity" in summary_df.columns
-            else np.zeros(n_rows)
+            summary_df["u_linearity"].fillna(0.0).values if "u_linearity" in summary_df.columns else np.zeros(n_rows)
         )
         var_lin = (u_lin_w**2) * inv_m2
 
     if "var_drift" in summary_df.columns:
         var_drift = summary_df["var_drift"].fillna(0.0).values.astype(float)
     else:
-        u_drift_w = (
-            summary_df["u_drift"].fillna(0.0).values
-            if "u_drift" in summary_df.columns
-            else np.zeros(n_rows)
-        )
+        u_drift_w = summary_df["u_drift"].fillna(0.0).values if "u_drift" in summary_df.columns else np.zeros(n_rows)
         var_drift = (u_drift_w**2) * inv_m2
 
     var_meas = np.asarray(var_meas_list, dtype=float)
@@ -102,9 +94,7 @@ class TwoPointLinear(CalibrationStrategy):  # pylint: disable=too-many-instance-
     def fit(self, anchor_stats: pd.DataFrame, refs: Dict[str, ReferenceMaterial]):
         """Fits the 2-point linear model."""
         if len(anchor_stats) != 2:
-            raise ValueError(
-                f"TwoPointLinear requires exactly 2 anchor standards. Found {len(anchor_stats)}."
-            )
+            raise ValueError(f"TwoPointLinear requires exactly 2 anchor standards. Found {len(anchor_stats)}.")
 
         sorted_names = sorted(anchor_stats.index, key=lambda n: refs[n].d_true)
         name1, name2 = sorted_names[0], sorted_names[1]
@@ -191,9 +181,7 @@ class TwoPointLinear(CalibrationStrategy):  # pylint: disable=too-many-instance-
             var_anchors_list.append(contribs["anchors"])
 
         summary_df = summary_df.copy()
-        summary_df[f"corrected_{target_col}"] = (
-            summary_df["mean"] - self.intercept
-        ) / self.slope
+        summary_df[f"corrected_{target_col}"] = (summary_df["mean"] - self.intercept) / self.slope
 
         return _append_budget_columns(summary_df, var_meas_list, var_anchors_list, self.slope)
 
@@ -243,9 +231,7 @@ class MultiPointLinear(CalibrationStrategy):
         if len(x_raw) < 2:
             raise ValueError("MultiPointLinear requires at least 2 anchor standards.")
         if len(set(y_true)) < 2:
-            raise ValueError(
-                "MultiPointLinear requires anchors with at least two distinct certified d_true values."
-            )
+            raise ValueError("MultiPointLinear requires anchors with at least two distinct certified d_true values.")
 
         slope, intercept, r_value, _, _ = sp_stats.linregress(y_true, x_raw)
         if slope == 0.0:
@@ -351,9 +337,7 @@ class MultiPointLinear(CalibrationStrategy):
                 var_anchors += (y_p - y0) ** 2
 
         summary_df = summary_df.copy()
-        summary_df[f"corrected_{target_col}"] = (
-            summary_df["mean"] - self.intercept
-        ) / self.slope
+        summary_df[f"corrected_{target_col}"] = (summary_df["mean"] - self.intercept) / self.slope
 
         return _append_budget_columns(summary_df, var_meas, var_anchors, self.slope)
 
@@ -379,9 +363,7 @@ class SinglePointOffset(CalibrationStrategy):
     def fit(self, anchor_stats: pd.DataFrame, refs: Dict[str, ReferenceMaterial]):
         """Fits the single-point offset model."""
         if len(anchor_stats) != 1:
-            raise ValueError(
-                f"SinglePointOffset requires exactly 1 anchor standard. Found {len(anchor_stats)}."
-            )
+            raise ValueError(f"SinglePointOffset requires exactly 1 anchor standard. Found {len(anchor_stats)}.")
         name = anchor_stats.index[0]
         std = refs[name]
 

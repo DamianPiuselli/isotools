@@ -1,7 +1,9 @@
 """
 Automated QA/QC diagnostics and outlier detection for isotools Batch objects.
 """
+
 from typing import Dict, List
+
 import pandas as pd
 
 
@@ -41,9 +43,7 @@ def check_extrapolation_alerts(batch, valid: pd.DataFrame, norm_col: str) -> Lis
     return extrap_alerts
 
 
-def check_area_anomaly_alerts(
-    valid: pd.DataFrame, area_col: str, missing_rows_list: List[int]
-) -> List[Dict]:
+def check_area_anomaly_alerts(valid: pd.DataFrame, area_col: str, missing_rows_list: List[int]) -> List[Dict]:
     """Checks for abnormal peak area (>1.5x or <0.5x run median) when sample weight is absent."""
     area_alerts: List[Dict] = []
     area_valid = valid[valid[area_col].notna()].copy()
@@ -52,10 +52,7 @@ def check_area_anomaly_alerts(
     median_area = area_valid[area_col].median()
     if median_area <= 0:
         return area_alerts
-    bad_area = area_valid[
-        (area_valid[area_col] < 0.5 * median_area)
-        | (area_valid[area_col] > 1.5 * median_area)
-    ]
+    bad_area = area_valid[(area_valid[area_col] < 0.5 * median_area) | (area_valid[area_col] > 1.5 * median_area)]
     for _, row in bad_area.iterrows():
         r_num = row.get("row", -1)
         area_val = row[area_col]
@@ -85,13 +82,9 @@ def check_area_anomaly_alerts(
     return area_alerts
 
 
-def _detect_weighed_response_alerts(
-    valid: pd.DataFrame, area_col: str, missing_rows_list: List[int]
-) -> List[Dict]:
+def _detect_weighed_response_alerts(valid: pd.DataFrame, area_col: str, missing_rows_list: List[int]) -> List[Dict]:
     """Checks Area/Amount response factors per canonical group (or global median if n=1)."""
-    weighed = valid[
-        valid["amount"].notna() & (valid["amount"] > 0) & valid[area_col].notna()
-    ].copy()
+    weighed = valid[valid["amount"].notna() & (valid["amount"] > 0) & valid[area_col].notna()].copy()
     if weighed.empty:
         return []
 
@@ -103,11 +96,7 @@ def _detect_weighed_response_alerts(
     resp_alerts: List[Dict] = []
     for _, row in weighed.iterrows():
         gname = row["_group_name"]
-        ref_resp = (
-            float(group_medians[gname])
-            if group_counts[gname] >= 2
-            else float(global_median_resp)
-        )
+        ref_resp = float(group_medians[gname]) if group_counts[gname] >= 2 else float(global_median_resp)
         resp_val = float(row["response"])
         if ref_resp > 0 and resp_val > 1.5 * ref_resp:
             r_num = row.get("row", -1)
@@ -137,15 +126,11 @@ def detect_precision_alerts(batch, valid: pd.DataFrame) -> List[Dict]:
         return []
     threshold = 3 * batch.config.method_precision
     precision_stats = valid.groupby("_group_name")["working_value"].std().reset_index()
-    flagged_samples = precision_stats[precision_stats["working_value"] > threshold][
-        "_group_name"
-    ]
+    flagged_samples = precision_stats[precision_stats["working_value"] > threshold]["_group_name"]
     prec_alerts: List[Dict] = []
     for name in flagged_samples:
         sample_rows = valid[valid["_group_name"] == name]
-        val_std = precision_stats[precision_stats["_group_name"] == name][
-            "working_value"
-        ].values[0]
+        val_std = precision_stats[precision_stats["_group_name"] == name]["working_value"].values[0]
 
         flyer_suffix = ""
         if len(sample_rows) >= 3:
@@ -162,8 +147,7 @@ def detect_precision_alerts(batch, valid: pd.DataFrame) -> List[Dict]:
                     "row": row.get("row", -1),
                     "sample_name": name,
                     "reason": (
-                        f"High Variance: SD ({val_std:.2f}) > 3x method precision "
-                        f"({threshold:.2f}){flyer_suffix}"
+                        f"High Variance: SD ({val_std:.2f}) > 3x method precision ({threshold:.2f}){flyer_suffix}"
                     ),
                 }
             )
@@ -195,9 +179,7 @@ def detect_batch_outliers(batch) -> pd.DataFrame:  # pylint: disable=too-many-lo
 
     if valid.empty:
         return (
-            pd.DataFrame(alerts).drop_duplicates()
-            if alerts
-            else pd.DataFrame(columns=["row", "sample_name", "reason"])
+            pd.DataFrame(alerts).drop_duplicates() if alerts else pd.DataFrame(columns=["row", "sample_name", "reason"])
         )
 
     valid["_group_name"] = valid["sample_name"].apply(batch.get_group_name)
@@ -211,8 +193,7 @@ def detect_batch_outliers(batch) -> pd.DataFrame:  # pylint: disable=too-many-lo
                     "row": row.get("row", -1),
                     "sample_name": row["sample_name"],
                     "reason": (
-                        "Blank Subtraction Invalid: Raw peak area <= mean blank area "
-                        "(net area <= 0). Delta set to NaN."
+                        "Blank Subtraction Invalid: Raw peak area <= mean blank area (net area <= 0). Delta set to NaN."
                     ),
                 }
             )
@@ -236,17 +217,13 @@ def detect_batch_outliers(batch) -> pd.DataFrame:  # pylint: disable=too-many-lo
         out_of_range = valid[(valid[norm_col] < r_min) | (valid[norm_col] > r_max)]
         for _, row in out_of_range.iterrows():
             sname = row["sample_name"]
-            if batch.get_canonical_name(sname, batch.anchors) or batch.get_canonical_name(
-                sname, batch.controls
-            ):
+            if batch.get_canonical_name(sname, batch.anchors) or batch.get_canonical_name(sname, batch.controls):
                 continue
             alerts.append(
                 {
                     "row": row.get("row", -1),
                     "sample_name": sname,
-                    "reason": (
-                        f"Value {row[norm_col]:.2f} is outside expected range ({r_min}, {r_max})"
-                    ),
+                    "reason": (f"Value {row[norm_col]:.2f} is outside expected range ({r_min}, {r_max})"),
                 }
             )
         alerts.extend(check_extrapolation_alerts(batch, valid, norm_col))
@@ -279,17 +256,13 @@ def detect_batch_outliers(batch) -> pd.DataFrame:  # pylint: disable=too-many-lo
     amp_col = batch.config.amplitude_column
     if amp_col and amp_col in valid.columns:
         median_amp = valid[amp_col].median()
-        bad_amp = valid[
-            (valid[amp_col] < 0.5 * median_amp) | (valid[amp_col] > 2.0 * median_amp)
-        ]
+        bad_amp = valid[(valid[amp_col] < 0.5 * median_amp) | (valid[amp_col] > 2.0 * median_amp)]
         for _, row in bad_amp.iterrows():
             alerts.append(
                 {
                     "row": row.get("row", -1),
                     "sample_name": row["sample_name"],
-                    "reason": (
-                        f"Amplitude Anomaly: {row[amp_col]:.0f} is far from run median ({median_amp:.0f})"
-                    ),
+                    "reason": (f"Amplitude Anomaly: {row[amp_col]:.0f} is far from run median ({median_amp:.0f})"),
                 }
             )
 
@@ -311,8 +284,4 @@ def detect_batch_outliers(batch) -> pd.DataFrame:  # pylint: disable=too-many-lo
                 }
             )
 
-    return (
-        pd.DataFrame(alerts).drop_duplicates()
-        if alerts
-        else pd.DataFrame(columns=["row", "sample_name", "reason"])
-    )
+    return pd.DataFrame(alerts).drop_duplicates() if alerts else pd.DataFrame(columns=["row", "sample_name", "reason"])

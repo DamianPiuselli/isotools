@@ -1,5 +1,5 @@
 [![Tests](https://github.com/DamianPiuselli/isotools/actions/workflows/main.yml/badge.svg)](https://github.com/DamianPiuselli/isotools/actions/workflows/main.yml)
-[![Pylint](https://github.com/DamianPiuselli/isotools/actions/workflows/pylint.yml/badge.svg)](https://github.com/DamianPiuselli/isotools/actions/workflows/pylint.yml)
+[![Lint & Typecheck](https://github.com/DamianPiuselli/isotools/actions/workflows/lint.yml/badge.svg)](https://github.com/DamianPiuselli/isotools/actions/workflows/lint.yml)
 
 # isotools
 

@@ -2,6 +2,9 @@
 Registry of common Reference Materials (standards) used in IRMS.
 Includes IAEA, USGS, NIST, and laboratory reference materials for N, H, O, and C.
 """
+
+from typing import Optional
+
 from .models import ReferenceMaterial
 
 # =============================================================================
@@ -562,10 +565,7 @@ def register_standard(standard: ReferenceMaterial) -> None:
         raise TypeError("Expected a ReferenceMaterial instance.")
 
     for i, existing in enumerate(DEFAULT_STANDARDS):
-        if (
-            existing.name.lower() == standard.name.lower()
-            and existing.target_column == standard.target_column
-        ):
+        if existing.name.lower() == standard.name.lower() and existing.target_column == standard.target_column:
             DEFAULT_STANDARDS[i] = standard
             return
 
@@ -573,8 +573,10 @@ def register_standard(standard: ReferenceMaterial) -> None:
 
 
 def get_standard(
-    name: str, target_column: str = None, custom_standards: list = None
-) -> ReferenceMaterial:
+    name: str,
+    target_column: Optional[str] = None,
+    custom_standards: Optional[list] = None,
+) -> Optional[ReferenceMaterial]:
     """
     Attempts to find a ReferenceMaterial object matching the given name.
     Checks custom_standards first (if provided), then defaults.
@@ -584,10 +586,6 @@ def get_standard(
 
     for std in registry:
         if std.matches(name):
-            if (
-                target_column is None
-                or not std.target_column
-                or std.target_column == target_column
-            ):
+            if target_column is None or not std.target_column or std.target_column == target_column:
                 return std
     return None

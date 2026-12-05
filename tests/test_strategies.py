@@ -2,11 +2,12 @@
 Unit tests for calibration strategies (SinglePointOffset, TwoPointLinear, MultiPointLinear)
 and Kragten numerical uncertainty propagation.
 """
+
 import pandas as pd
 import pytest
 
-from isotools.strategies import SinglePointOffset, TwoPointLinear, MultiPointLinear
 from isotools.models import ReferenceMaterial
+from isotools.strategies import MultiPointLinear, SinglePointOffset, TwoPointLinear
 
 
 def test_two_point_fit_logic():
@@ -21,9 +22,7 @@ def test_two_point_fit_logic():
     std_high = ReferenceMaterial("HIGH", 100.0, 0.1)
     refs = {"LOW": std_low, "HIGH": std_high}
 
-    stats = pd.DataFrame(
-        {"mean": [10.0, 110.0], "sem": [0.0, 0.0]}, index=["LOW", "HIGH"]
-    )
+    stats = pd.DataFrame({"mean": [10.0, 110.0], "sem": [0.0, 0.0]}, index=["LOW", "HIGH"])
 
     strategy = TwoPointLinear()
     strategy.fit(stats, refs)

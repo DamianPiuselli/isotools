@@ -1,19 +1,21 @@
 """
 HTML reporting module using Plotly and Jinja2.
 """
+
 import base64
 import io
 import os
 from datetime import datetime
 from typing import Optional
+
 import numpy as np
 import pandas as pd
-from PIL import Image
-from scipy import stats as sp_stats
 import plotly.graph_objects as go
 import plotly.io as pio
-from plotly.offline import get_plotlyjs
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+from PIL import Image
+from plotly.offline import get_plotlyjs
+from scipy import stats as sp_stats
 
 
 def _get_logo_base64(logo_path: Optional[str] = None) -> Optional[str]:
@@ -21,7 +23,7 @@ def _get_logo_base64(logo_path: Optional[str] = None) -> Optional[str]:
     if not logo_path or not os.path.exists(logo_path):
         return None
     try:
-        img = Image.open(logo_path)
+        img: Image.Image = Image.open(logo_path)
         fmt = (img.format or "JPEG").upper()
         img.thumbnail((350, 140))
         buf = io.BytesIO()
@@ -71,25 +73,13 @@ def _create_drift_plot(batch) -> str:  # pylint: disable=too-many-locals,too-man
         return "<p>No data available for drift plot.</p>"
 
     # Use pre-drift working values only when drift correction is active
-    if (
-        getattr(batch, "drift_correction_applied", False)
-        and "pre_drift_working_value" in valid_data.columns
-    ):
+    if getattr(batch, "drift_correction_applied", False) and "pre_drift_working_value" in valid_data.columns:
         y_col = "pre_drift_working_value"
-    elif (
-        getattr(batch, "linearity_correction_applied", False)
-        and "d_linearity_corrected" in valid_data.columns
-    ):
+    elif getattr(batch, "linearity_correction_applied", False) and "d_linearity_corrected" in valid_data.columns:
         y_col = "d_linearity_corrected"
-    elif (
-        getattr(batch, "blank_correction_applied", False)
-        and "d_blank_corrected" in valid_data.columns
-    ):
+    elif getattr(batch, "blank_correction_applied", False) and "d_blank_corrected" in valid_data.columns:
         y_col = "d_blank_corrected"
-    elif (
-        getattr(batch, "memory_correction_applied", False)
-        and "d_memory_corrected" in valid_data.columns
-    ):
+    elif getattr(batch, "memory_correction_applied", False) and "d_memory_corrected" in valid_data.columns:
         y_col = "d_memory_corrected"
     else:
         y_col = batch.config.target_column
@@ -215,9 +205,7 @@ def _create_calibration_plot(batch) -> str:  # pylint: disable=too-many-locals
         return "<p>Process batch before generating calibration plot.</p>"
 
     valid_data = batch.replicates[~batch.replicates["excluded"]].copy()
-    valid_data["canonical_name"] = valid_data["sample_name"].apply(
-        lambda x: batch.get_canonical_name(x, batch.anchors)
-    )
+    valid_data["canonical_name"] = valid_data["sample_name"].apply(lambda x: batch.get_canonical_name(x, batch.anchors))
     anchor_data = valid_data[valid_data["canonical_name"].notna()].copy()
 
     if anchor_data.empty:
@@ -227,10 +215,7 @@ def _create_calibration_plot(batch) -> str:  # pylint: disable=too-many-locals
     scale_suffix = f" vs. {scale_str}" if scale_str else ""
 
     # Specialized Plot Choice for SinglePointOffset (1 Anchor Standard)
-    if (
-        batch.strategy.__class__.__name__ == "SinglePointOffset"
-        or anchor_data["canonical_name"].nunique() == 1
-    ):
+    if batch.strategy.__class__.__name__ == "SinglePointOffset" or anchor_data["canonical_name"].nunique() == 1:
         fig = go.Figure()
         anchor_names = anchor_data["canonical_name"].unique().tolist()
 
@@ -247,15 +232,10 @@ def _create_calibration_plot(batch) -> str:  # pylint: disable=too-many-locals
                     y=group["working_value"].tolist(),
                     mode="markers+lines",
                     name=f"{name} Measured Replicates",
-                    marker=dict(
-                        size=10, color="#2563eb", line=dict(width=1, color="DarkSlateGrey")
-                    ),
+                    marker=dict(size=10, color="#2563eb", line=dict(width=1, color="DarkSlateGrey")),
                     line=dict(color="#93c5fd", width=1.5, dash="dot"),
                     text=group["sample_name"].tolist(),
-                    hovertemplate=(
-                        "<b>Row %{x} (%{text})</b><br>"
-                        "Measured Working δ: %{y:.3f} ‰<extra></extra>"
-                    ),
+                    hovertemplate=("<b>Row %{x} (%{text})</b><br>Measured Working δ: %{y:.3f} ‰<extra></extra>"),
                 )
             )
 
@@ -323,9 +303,7 @@ def _create_calibration_plot(batch) -> str:  # pylint: disable=too-many-locals
         )
 
     # Multi-point Linear Regression Plot (TwoPointLinear / MultiPointLinear)
-    anchor_data["d_true"] = anchor_data["canonical_name"].apply(
-        lambda x: batch.anchors[x].d_true
-    )
+    anchor_data["d_true"] = anchor_data["canonical_name"].apply(lambda x: batch.anchors[x].d_true)
     fig = go.Figure()
 
     for name, group in anchor_data.groupby("canonical_name"):
@@ -403,25 +381,19 @@ def _create_calibration_plot(batch) -> str:  # pylint: disable=too-many-locals
     )
 
 
-def _match_linearity_substance(
-    batch, valid_data: pd.DataFrame, substance: Optional[str]
-) -> pd.DataFrame:
+def _match_linearity_substance(batch, valid_data: pd.DataFrame, substance: Optional[str]) -> pd.DataFrame:
     """Helper to filter replicates matching the linearity reference substance."""
     if not substance:
         return valid_data
     if hasattr(batch, "match_substance_rows"):
         return batch.match_substance_rows(valid_data, substance)
-    mask = valid_data["sample_name"].str.contains(
-        substance, case=False, na=False, regex=False
-    )
+    mask = valid_data["sample_name"].str.contains(substance, case=False, na=False, regex=False)
     return valid_data[mask] if mask.any() else pd.DataFrame()
 
 
 def _create_linearity_plot(batch) -> str:  # pylint: disable=too-many-locals,too-many-branches,too-many-statements
     """Generates an interactive Plotly linearity plot (Delta vs Signal Area/Amplitude)."""
-    if not getattr(batch, "linearity_correction_applied", False) and not getattr(
-        batch, "linearity_info", None
-    ):
+    if not getattr(batch, "linearity_correction_applied", False) and not getattr(batch, "linearity_info", None):
         return "<p>No linearity correction applied.</p>"
 
     lin_info = getattr(batch, "linearity_info", None)
@@ -452,11 +424,7 @@ def _create_linearity_plot(batch) -> str:  # pylint: disable=too-many-locals,too
     if not sub_data.empty:
         if "pre_linearity_working_value" in sub_data.columns:
             y_col = "pre_linearity_working_value"
-            y_label = (
-                "Blank-Corrected δ (‰)"
-                if batch.blank_correction_applied
-                else "Pre-Linearity δ (‰)"
-            )
+            y_label = "Blank-Corrected δ (‰)" if batch.blank_correction_applied else "Pre-Linearity δ (‰)"
         elif "working_value" in sub_data.columns:
             y_col = "working_value"
             y_label = "Working δ (‰)"
@@ -473,9 +441,7 @@ def _create_linearity_plot(batch) -> str:  # pylint: disable=too-many-locals,too
                     name=name,
                     marker=dict(size=10, line=dict(width=1, color="DarkSlateGrey")),
                     text=group["row"].tolist(),
-                    hovertemplate=(
-                        "<b>Row %{text}</b><br>Area: %{x}<br>Delta: %{y:.3f} ‰<extra></extra>"
-                    ),
+                    hovertemplate=("<b>Row %{text}</b><br>Area: %{x}<br>Delta: %{y:.3f} ‰<extra></extra>"),
                 )
             )
 
@@ -640,9 +606,7 @@ def generate_html_report(  # pylint: disable=too-many-arguments,too-many-positio
         )
         budget_table_html = budget_df.to_html(classes="table", border=0, index=False)
     else:
-        results_table_html = (
-            "<p><i>Batch not yet processed. Run .process() to see results.</i></p>"
-        )
+        results_table_html = "<p><i>Batch not yet processed. Run .process() to see results.</i></p>"
         qaqc_table_html = None
         budget_table_html = None
 
@@ -683,25 +647,15 @@ def _create_dual_isotope_plot(batch1, batch2) -> str:  # pylint: disable=too-man
     else:
         b_x, b_y = batch1, batch2
 
-    df_x = (
-        b_x.get_report(round_decimals=None)
-        if hasattr(b_x, "get_report")
-        else b_x.report.copy()
-    )
-    df_y = (
-        b_y.get_report(round_decimals=None)
-        if hasattr(b_y, "get_report")
-        else b_y.report.copy()
-    )
+    df_x = b_x.get_report(round_decimals=None) if hasattr(b_x, "get_report") else b_x.report.copy()
+    df_y = b_y.get_report(round_decimals=None) if hasattr(b_y, "get_report") else b_y.report.copy()
 
     col_x = f"corrected_{b_x.config.target_column}"
     col_y = f"corrected_{b_y.config.target_column}"
 
     suffix_x = f"_{b_x.config.target_column}"
     suffix_y = f"_{b_y.config.target_column}"
-    merged = pd.merge(
-        df_x, df_y, left_index=True, right_index=True, suffixes=(suffix_x, suffix_y)
-    )
+    merged = pd.merge(df_x, df_y, left_index=True, right_index=True, suffixes=(suffix_x, suffix_y))
 
     standard_names = (
         set(b_x.anchors.keys())
@@ -725,11 +679,7 @@ def _create_dual_isotope_plot(batch1, batch2) -> str:  # pylint: disable=too-man
 
     fig = go.Figure()
 
-    hover_tmpl = (
-        "<b>%{text}</b><br>"
-        f"{b_x.config.name}: %{{x:.2f}}<br>"
-        f"{b_y.config.name}: %{{y:.2f}}<extra></extra>"
-    )
+    hover_tmpl = f"<b>%{{text}}</b><br>{b_x.config.name}: %{{x:.2f}}<br>{b_y.config.name}: %{{y:.2f}}<extra></extra>"
     fig.add_trace(
         go.Scatter(
             x=x_vals,
@@ -751,20 +701,31 @@ def _create_dual_isotope_plot(batch1, batch2) -> str:  # pylint: disable=too-man
         x_line = [float(min_x), float(max_x)]
         y_gmwl = [float(8.0 * x + 10.0) for x in x_line]
 
-        fig.add_trace(go.Scatter(
-            x=x_line, y=y_gmwl, mode="lines", name="GMWL (y = 8x + 10)",
-            line=dict(color="black", dash="dash", width=2), hoverinfo="skip",
-        ))
+        fig.add_trace(
+            go.Scatter(
+                x=x_line,
+                y=y_gmwl,
+                mode="lines",
+                name="GMWL (y = 8x + 10)",
+                line=dict(color="black", dash="dash", width=2),
+                hoverinfo="skip",
+            )
+        )
 
         if len(x_vals) >= 3 and len(set(x_vals)) > 1:
             try:
                 slope, intercept, _, _, _ = sp_stats.linregress(x_vals, y_vals)
                 y_lmwl = [float(slope * x + intercept) for x in x_line]
-                fig.add_trace(go.Scatter(
-                    x=x_line, y=y_lmwl, mode="lines",
-                    name=f"LMWL (OLS: y = {slope:.2f}x + {intercept:.2f})",
-                    line=dict(color="#10b981", width=2), hoverinfo="skip",
-                ))
+                fig.add_trace(
+                    go.Scatter(
+                        x=x_line,
+                        y=y_lmwl,
+                        mode="lines",
+                        name=f"LMWL (OLS: y = {slope:.2f}x + {intercept:.2f})",
+                        line=dict(color="#10b981", width=2),
+                        hoverinfo="skip",
+                    )
+                )
             except ValueError:
                 pass
 
@@ -790,9 +751,7 @@ def _create_dual_isotope_plot(batch1, batch2) -> str:  # pylint: disable=too-man
         plot_bgcolor="white",
     )
 
-    return pio.to_html(
-        fig, config={"responsive": True}, full_html=False, include_plotlyjs=False, post_script=None
-    )
+    return pio.to_html(fig, config={"responsive": True}, full_html=False, include_plotlyjs=False, post_script=None)
 
 
 def _extract_iso_info(batch) -> dict:
@@ -839,9 +798,7 @@ def _extract_iso_info(batch) -> dict:
     }
 
 
-def _compute_dual_derived_columns(
-    merged: pd.DataFrame, t1: str, t2: str, col1: str, col2: str
-) -> pd.DataFrame:
+def _compute_dual_derived_columns(merged: pd.DataFrame, t1: str, t2: str, col1: str, col2: str) -> pd.DataFrame:
     """Computes d-excess (for 2H/18O) or C/N ratios (when weight_pct_C & weight_pct_N are present)."""
     if "2h" in t1.lower() and "18o" in t2.lower():
         merged["d_excess"] = merged[col1] - 8.0 * merged[col2]
@@ -856,19 +813,13 @@ def _compute_dual_derived_columns(
 
     if "weight_pct_C" in merged.columns and "weight_pct_N" in merged.columns:
         valid_mn = (merged["weight_pct_C"] > 0) & (merged["weight_pct_N"] > 0)
-        cn_mass = np.where(
-            valid_mn, merged["weight_pct_C"] / merged["weight_pct_N"], np.nan
-        )
+        cn_mass = np.where(valid_mn, merged["weight_pct_C"] / merged["weight_pct_N"], np.nan)
         cn_atomic = cn_mass * (14.0067 / 12.011)
         merged["CN_mass_ratio"] = cn_mass
         merged["CN_atomic_ratio"] = cn_atomic
         if "u_weight_pct_C" in merged.columns and "u_weight_pct_N" in merged.columns:
-            rel_u_c = np.where(
-                valid_mn, merged["u_weight_pct_C"] / merged["weight_pct_C"], 0.0
-            )
-            rel_u_n = np.where(
-                valid_mn, merged["u_weight_pct_N"] / merged["weight_pct_N"], 0.0
-            )
+            rel_u_c = np.where(valid_mn, merged["u_weight_pct_C"] / merged["weight_pct_C"], 0.0)
+            rel_u_n = np.where(valid_mn, merged["u_weight_pct_N"] / merged["weight_pct_N"], 0.0)
             merged["u_CN_atomic_ratio"] = cn_atomic * np.sqrt(rel_u_c**2 + rel_u_n**2)
 
     return merged
@@ -877,21 +828,10 @@ def _compute_dual_derived_columns(
 def _build_dual_results_table_html(batch1, batch2, t1: str, t2: str) -> str:
     """Builds the merged outer-joined dual-isotope results HTML table."""
     if batch1.summary is None or batch2.summary is None:
-        return (
-            "<p><i>Batches not yet processed. Run .process() on both batches "
-            "to see combined results.</i></p>"
-        )
+        return "<p><i>Batches not yet processed. Run .process() on both batches to see combined results.</i></p>"
 
-    r1 = (
-        batch1.get_report(round_decimals=None).copy()
-        if hasattr(batch1, "get_report")
-        else batch1.report.copy()
-    )
-    r2 = (
-        batch2.get_report(round_decimals=None).copy()
-        if hasattr(batch2, "get_report")
-        else batch2.report.copy()
-    )
+    r1 = batch1.get_report(round_decimals=None).copy() if hasattr(batch1, "get_report") else batch1.report.copy()
+    r2 = batch2.get_report(round_decimals=None).copy() if hasattr(batch2, "get_report") else batch2.report.copy()
     meta1 = set(getattr(batch1, "_metadata_cols", []))
     meta2 = set(getattr(batch2, "_metadata_cols", []))
     shared_meta = [c for c in (meta1 & meta2) if c in r1.columns and c in r2.columns]
@@ -907,9 +847,7 @@ def _build_dual_results_table_html(batch1, batch2, t1: str, t2: str) -> str:
         how="outer",
         suffixes=(f"_{t1}", f"_{t2}"),
     )
-    merged = _compute_dual_derived_columns(
-        merged, t1, t2, f"corrected_{t1}", f"corrected_{t2}"
-    )
+    merged = _compute_dual_derived_columns(merged, t1, t2, f"corrected_{t1}", f"corrected_{t2}")
     num_cols = merged.select_dtypes(include=[np.number]).columns
     merged[num_cols] = merged[num_cols].round(2)
 
@@ -950,10 +888,7 @@ def generate_dual_isotope_html_report(  # pylint: disable=too-many-arguments,too
 
     t1 = batch1.config.target_column
     t2 = batch2.config.target_column
-    is_water_dual = (
-        ("2h" in t1.lower() and "18o" in t2.lower())
-        or ("18o" in t1.lower() and "2h" in t2.lower())
-    )
+    is_water_dual = ("2h" in t1.lower() and "18o" in t2.lower()) or ("18o" in t1.lower() and "2h" in t2.lower())
     is_processed = batch1.summary is not None and batch2.summary is not None
 
     inline_plotly = get_plotlyjs().replace("</", "<\\/") if offline else None

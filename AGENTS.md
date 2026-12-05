@@ -63,6 +63,15 @@ When working in a team or as an individual agent, tasks are typically split into
 *   **Standard Naming:** Always use `get_canonical_name` from the `Batch` class to resolve messy raw standard names into their canonical form before processing.
 *   **Testing:** Always write corresponding tests in `tests/` for any new configuration, reader improvement, or math correction.
 
+### v1.0 Architecture & Development Invariants
+When implementing any slice on the v1.0 roadmap (see [`.agents/skills/isotools-dev-workflow/SKILL.md`](.agents/skills/isotools-dev-workflow/SKILL.md)):
+*   **Spec-First Rule:** Write a concise specification in `docs/specs/` (using [`docs/specs/TEMPLATE.md`](docs/specs/TEMPLATE.md)) before implementing new FIRMS 3rd Edition math, uncertainty estimators, or schema changes.
+*   **Composable Pipeline Stages:** Once `isotools/pipeline/` is introduced (PR 2.1), new pre-calibration corrections must be implemented as `CorrectionStage` classes rather than adding math directly to `Batch` in `isotools/core.py`.
+*   **International-Only Core Standards:** Core `DEFAULT_STANDARDS` may only contain certified international primary/secondary reference materials (IAEA, USGS, NIST, IUPAC) with $1\sigma$ uncertainties and citations. Lab-specific working standards, peak numbers, method precisions, blank identifiers, and branding belong in external TOML `LabProfile` configurations.
+*   **Backward Compatibility Policy:** Keep `v0.1.0` public imports, lab preset aliases, and defaults working with `DeprecationWarning` throughout `v0.x`; remove deprecated shims cleanly in `v1.0`.
+*   **Golden Regression Protection:** Keep `tests/golden/` passing (within `1e-12`) across all refactors unless an intentional, explicitly documented bug fix updates a snapshot.
+*   **Strict Typing on New Packages:** All new modules under `isotools.profiles`, `isotools.readers`, `isotools.pipeline`, and `isotools.metrology` must satisfy `mypy` (`disallow_untyped_defs = true`, `no_implicit_optional = true`).
+
 ## 4. Report Writing & Markdown/HTML Compatibility Guidelines
 To ensure reports render seamlessly across Markdown editors (e.g., MarkText) and exported standalone HTML documents:
 
@@ -82,5 +91,5 @@ To ensure reports render seamlessly across Markdown editors (e.g., MarkText) and
 
 ## 5. Useful Tasks
 *   **View Roadmap / Tasks:** Check [BACKLOG.md](BACKLOG.md) to see current development phase tasks.
-*   **Running Tests:** Execute `uv run pytest` (or `pytest`) in the root folder to run the suite of unit and integration tests.
-*   **Running Linter:** Execute `uv run pylint $(git ls-files '*.py')` to verify code quality.
+*   **Full Verification Suite:** Run `make check` before finishing any task (executes `ruff check`, `ruff format --check`, `mypy isotools`, and `pytest`).
+*   **Individual Checks:** Run `make lint`, `make typecheck`, `make test`, or `make format` (or directly `uv run pytest`, `uv run ruff check .`, `uv run mypy isotools`).

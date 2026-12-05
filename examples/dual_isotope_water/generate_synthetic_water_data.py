@@ -105,29 +105,33 @@ def generate_synthetic_data(output_path: str = "synthetic_water_sequence.xlsx"):
         if idx == 30:
             area_2 = round(area_2 * 2.4, 3)  # 2.4x expected area
 
-        rows_h.append({
-            "Row": idx,
-            "Identifier 1": name_h,
-            "Identifier 2": f"ID-{1000+idx}",
-            "Peak Nr": 3,
-            "d 3H2/2H2": round(raw_2h, 3),
-            "Ampl 2": amp_2,
-            "Area 2": area_2,
-            "Date": "08/19/2026",
-            "Time": f"{10 + idx//60:02d}:{idx%60:02d}:00",
-        })
+        rows_h.append(
+            {
+                "Row": idx,
+                "Identifier 1": name_h,
+                "Identifier 2": f"ID-{1000 + idx}",
+                "Peak Nr": 3,
+                "d 3H2/2H2": round(raw_2h, 3),
+                "Ampl 2": amp_2,
+                "Area 2": area_2,
+                "Date": "08/19/2026",
+                "Time": f"{10 + idx // 60:02d}:{idx % 60:02d}:00",
+            }
+        )
 
-        rows_o.append({
-            "Row": idx,
-            "Identifier 1": name_o,
-            "Identifier 2": f"ID-{1000+idx}",
-            "Peak Nr": 4,
-            "d 18O/16O": round(raw_18o, 3),
-            "Ampl 28": amp_28,
-            "Area 28": area_28,
-            "Date": "08/19/2026",
-            "Time": f"{10 + idx//60:02d}:{idx%60:02d}:00",
-        })
+        rows_o.append(
+            {
+                "Row": idx,
+                "Identifier 1": name_o,
+                "Identifier 2": f"ID-{1000 + idx}",
+                "Peak Nr": 4,
+                "d 18O/16O": round(raw_18o, 3),
+                "Ampl 28": amp_28,
+                "Area 28": area_28,
+                "Date": "08/19/2026",
+                "Time": f"{10 + idx // 60:02d}:{idx % 60:02d}:00",
+            }
+        )
 
     df_h = pd.DataFrame(rows_h)
     df_o = pd.DataFrame(rows_o)

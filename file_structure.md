@@ -2,13 +2,17 @@
 isotools/
 ├── .agents/
 │   └── skills/
-│       └── isotools-data-processing/
-│           └── SKILL.md          # Agent CF-IRMS data-processing runbook
+│       ├── isotools-data-processing/
+│       │   └── SKILL.md          # Agent CF-IRMS data-processing runbook
+│       └── isotools-dev-workflow/
+│           └── SKILL.md          # Agent library development & FIRMS PR workflow
 ├── .github/
 │   └── workflows/
 │       ├── main.yml            # CI test runner (pytest across Python 3.10–3.13)
-│       └── pylint.yml          # CI linter workflow
-├── docs/                       # Conceptual & mathematical documentation
+│       └── lint.yml            # CI lint & typecheck (ruff + mypy)
+├── docs/                       # Conceptual, mathematical & spec documentation
+│   ├── specs/
+│   │   └── TEMPLATE.md         # 1-page FIRMS/GUM metrological spec template
 │   ├── calibration_and_uncertainty.md
 │   ├── concepts_and_workflow.md
 │   ├── managing_standards.md
@@ -51,8 +55,12 @@ isotools/
 │       ├── __init__.py
 │       ├── readers.py          # Isodat Excel file parsing & validation
 │       └── kragten.py          # Numerical Kragten uncertainty propagation & variance budgets
-├── tests/                      # Unit & integration test suite
+├── tests/                      # Unit, golden & integration test suite
 │   ├── __init__.py
+│   ├── golden/
+│   │   ├── __init__.py
+│   │   ├── snapshots.json      # Frozen v0.1.0 numerical outputs (1e-12 oracle)
+│   │   └── test_golden_pipelines.py
 │   ├── test_carbon.py
 │   ├── test_core.py
 │   ├── test_drift.py
@@ -69,9 +77,9 @@ isotools/
 ├── BACKLOG.md                  # Project roadmap and completed/pending tasks
 ├── file_structure.md           # Repository directory structure overview
 ├── LICENSE                     # GNU GPLv3 License
-├── pyproject.toml              # Package metadata, dependencies, and build configuration
+├── Makefile                    # Local verification shortcuts (make check)
+├── pyproject.toml              # Package metadata, dependencies, ruff & mypy config
 ├── README.md                   # Project overview and quickstart
 ├── uv.lock                     # Deterministic uv dependency lockfile
-├── .gitignore
-└── .pylintrc                   # Linting configuration
+└── .gitignore
 ```

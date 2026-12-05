@@ -2,14 +2,16 @@
 Unit and integration tests for Carbon (13C) processing, blank mass-balance correction,
 and double drop anomaly detection on atmospheric particulate sequences.
 """
+
 import os
 from unittest.mock import patch
+
 import pandas as pd
 import pytest
 
 from isotools.config import CARBON_13C
-from isotools.standards import get_standard
 from isotools.core import Batch
+from isotools.standards import get_standard
 from isotools.strategies.normalization import SinglePointOffset
 
 # pylint: disable=redefined-outer-name
@@ -101,15 +103,10 @@ def test_blank_subtraction_non_positive_net_area_guard(mock_read):
     weak_row = batch.replicates[batch.replicates["row"] == 3].iloc[0]
     assert pd.isna(weak_row["d_blank_corrected"])
     assert pd.isna(weak_row["working_value"])
-    assert any(
-        "Blank Subtraction Invalid" in r
-        for r in batch.alerts[batch.alerts["row"] == 3]["reason"].tolist()
-    )
+    assert any("Blank Subtraction Invalid" in r for r in batch.alerts[batch.alerts["row"] == 3]["reason"].tolist())
 
 
-@pytest.mark.skipif(
-    not os.path.exists(FILE_SEQ2), reason="Local particulate data files not present"
-)
+@pytest.mark.skipif(not os.path.exists(FILE_SEQ2), reason="Local particulate data files not present")
 def test_particulate_sequence_reading_and_double_drop_alerts():
     batch = Batch(FILE_SEQ2, CARBON_13C)
     assert not batch.replicates.empty
@@ -128,9 +125,7 @@ def test_particulate_sequence_reading_and_double_drop_alerts():
     assert 21 in flagged_rows
 
 
-@pytest.mark.skipif(
-    not os.path.exists(FILE_SEQ2), reason="Local particulate data files not present"
-)
+@pytest.mark.skipif(not os.path.exists(FILE_SEQ2), reason="Local particulate data files not present")
 def test_blank_correction_seq2():
     batch = Batch(FILE_SEQ2, CARBON_13C)
     batch.exclude_rows([20, 21])
@@ -146,9 +141,7 @@ def test_blank_correction_seq2():
     assert pytest.approx(d_corr_val, abs=0.01) == 8.562
 
 
-@pytest.mark.skipif(
-    not os.path.exists(FILE_SEQ1), reason="Local particulate data files not present"
-)
+@pytest.mark.skipif(not os.path.exists(FILE_SEQ1), reason="Local particulate data files not present")
 def test_full_carbon_pipeline():
     batch = Batch(FILE_SEQ1, CARBON_13C)
     batch.exclude_rows([1, 2, 3, 4, 5, 21])

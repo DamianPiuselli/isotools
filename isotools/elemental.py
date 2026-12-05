@@ -1,7 +1,9 @@
 """
 Elemental mass fraction (%C, %N) calibration helpers for weighed EA-IRMS runs.
 """
+
 from typing import Callable, Dict, Optional
+
 import numpy as np
 
 
@@ -27,10 +29,7 @@ def execute_elemental_calibration(  # pylint: disable=too-many-locals
     valid = batch.replicates[~batch.replicates["excluded"]].copy()
     valid = valid[~batch.is_blank_mask(valid)].copy()
     weighed = valid[
-        valid["amount"].notna()
-        & (valid["amount"] > 0)
-        & valid[area_col].notna()
-        & (valid[area_col] > 0)
+        valid["amount"].notna() & (valid["amount"] > 0) & valid[area_col].notna() & (valid[area_col] > 0)
     ].copy()
 
     if weighed.empty:
@@ -70,9 +69,7 @@ def execute_elemental_calibration(  # pylint: disable=too-many-locals
 
     if cal_rows.empty:
         batch.elemental_calibration_applied = False
-        raise ValueError(
-            "No standards with known elemental mass_fraction found in weighed replicates."
-        )
+        raise ValueError("No standards with known elemental mass_fraction found in weighed replicates.")
 
     cal_rows["elem_mass"] = cal_rows["amount"] * (cal_rows["known_mass_pct"] / 100.0)
 
@@ -89,10 +86,7 @@ def execute_elemental_calibration(  # pylint: disable=too-many-locals
     rel_u_cert = float(
         np.sqrt(
             np.mean(
-                (
-                    cal_rows["known_u_mass_pct"].values.astype(float)
-                    / cal_rows["known_mass_pct"].values.astype(float)
-                )
+                (cal_rows["known_u_mass_pct"].values.astype(float) / cal_rows["known_mass_pct"].values.astype(float))
                 ** 2
             )
         )
@@ -104,9 +98,7 @@ def execute_elemental_calibration(  # pylint: disable=too-many-locals
 
     valid_amt = batch.replicates["amount"] > 0
     est_mass = batch.replicates[area_col] * k_factor
-    batch.replicates[pct_col] = np.where(
-        valid_amt, (est_mass / batch.replicates["amount"]) * 100.0, np.nan
-    )
+    batch.replicates[pct_col] = np.where(valid_amt, (est_mass / batch.replicates["amount"]) * 100.0, np.nan)
 
     info = {
         "element_symbol": elem_sym,

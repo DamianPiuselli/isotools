@@ -191,6 +191,7 @@ batch.save_html_report("Analysis_Report.html", offline=True, lab_name=None, logo
 
 # For dual-isotope runs (e.g. 2H and 18O or 13C and 15N)
 from isotools import generate_dual_isotope_html_report
+
 generate_dual_isotope_html_report(
     batch_h,
     batch_o,
@@ -201,6 +202,7 @@ generate_dual_isotope_html_report(
 
 # For long-term lab QA/QC tracking
 from isotools import QualityControlLog
+
 qc_log = QualityControlLog("lab_qc_history.csv")
 qc_log.record_batch(batch)  # skips duplicate sequence/date/standard rows by default
 qc_log.save_shewhart_html("USGS35", "USGS35_Shewhart.html", offline=True)

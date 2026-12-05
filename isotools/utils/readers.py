@@ -1,9 +1,12 @@
 """
 Utilities for reading IRMS data from external files (e.g., Isodat Excel).
 """
-from typing import List, Optional
+
 import warnings
+from typing import List, Optional
+
 import pandas as pd
+
 from ..config import SystemConfig
 
 
@@ -55,9 +58,7 @@ class IsodatReader:
         all_essentials = ["sample_name", "row", self.config.target_column]
         if "peak_nr" in self.config.column_mapping.values():
             all_essentials.append("peak_nr")
-        essential_internal_names = [
-            name for name in all_essentials if name in self.config.column_mapping.values()
-        ]
+        essential_internal_names = [name for name in all_essentials if name in self.config.column_mapping.values()]
 
         # Build normalized lookups for existing columns: normalized_header -> original_header
         df_cols_norm = {col.lower().replace(" ", ""): col for col in df.columns}
@@ -77,9 +78,7 @@ class IsodatReader:
 
         # Check if all essential internal names were satisfied by mapped columns
         found_internal_names = set(dynamic_mapping.values())
-        missing_essential = [
-            name for name in essential_internal_names if name not in found_internal_names
-        ]
+        missing_essential = [name for name in essential_internal_names if name not in found_internal_names]
 
         if missing_essential:
             raise ValueError(
@@ -108,11 +107,7 @@ class IsodatReader:
             missing_rows = sorted(list(all_raw_rows - filtered_rows))
             for r in missing_rows:
                 sub = df[df["row"] == r]
-                name = (
-                    sub["sample_name"].iloc[0]
-                    if "sample_name" in sub.columns and not sub.empty
-                    else f"Row {r}"
-                )
+                name = sub["sample_name"].iloc[0] if "sample_name" in sub.columns and not sub.empty else f"Row {r}"
                 missing_sample_info[r] = name
             df = filtered_df
             df.attrs["missing_sample_rows_info"] = missing_sample_info
@@ -130,9 +125,7 @@ class IsodatReader:
 
         return df
 
-    def _coerce_numeric_columns(
-        self, df: pd.DataFrame, targets: Optional[tuple] = None
-    ) -> pd.DataFrame:
+    def _coerce_numeric_columns(self, df: pd.DataFrame, targets: Optional[tuple] = None) -> pd.DataFrame:
         """Coerces expected numeric measurement columns to float if stored as non-numeric dtype."""
         if targets is not None:
             numeric_targets = list(targets)
@@ -144,9 +137,7 @@ class IsodatReader:
                 "row",
                 "peak_nr",
             ]
-            numeric_targets.extend(
-                c for c in df.columns if c.startswith(("area_", "amp_", "r1"))
-            )
+            numeric_targets.extend(c for c in df.columns if c.startswith(("area_", "amp_", "r1")))
         for col in set(numeric_targets):
             if col and col in df.columns and not pd.api.types.is_numeric_dtype(df[col]):
                 df[col] = pd.to_numeric(df[col], errors="coerce")

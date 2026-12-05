@@ -129,12 +129,14 @@ batch_c.process(strategy=TwoPointLinear())
 batch_n.process(strategy=TwoPointLinear())
 
 # 7. Merge Contextual Field Sample Metadata
-metadata_df = pd.DataFrame({
-    "sample_name": ["Soil_Core_A", "Soil_Core_B", "Sediment_01"],
-    "Transect": ["North", "North", "Estuary"],
-    "Horizon": ["A", "B", "Surface"],
-    "Elevation_m": [1240, 1235, 12],
-})
+metadata_df = pd.DataFrame(
+    {
+        "sample_name": ["Soil_Core_A", "Soil_Core_B", "Sediment_01"],
+        "Transect": ["North", "North", "Estuary"],
+        "Horizon": ["A", "B", "Surface"],
+        "Elevation_m": [1240, 1235, 12],
+    }
+)
 batch_c.join_metadata(metadata_df, on="sample_name")
 batch_n.join_metadata(metadata_df, on="sample_name")
 
