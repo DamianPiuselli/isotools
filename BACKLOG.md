@@ -66,7 +66,7 @@ Roadmap for evolving **isotools** from a single-lab CF-IRMS toolkit (`v0.1.0`) i
   - *Scope:* Spec in `docs/specs/`; implement `isotools/metrology/homogeneity.py` with ISO 13528 / Fearn-Thompson one-way ANOVA ($s_w$, $s_{\text{bb}}$, $u_{\text{bb}}$), $u_{\text{sampling}}$ combination helper, and Cochran's, Grubbs', and Dixon's statistical outlier tests.
   - *Acceptance:* Matches ISO 13528 worked numerical examples; `make check` passes.
 
-- [ ] **PR 3.3 — Westgard Rules, CUSUM & Proficiency Testing Scoring** (`feat/westgard-cusum-pt-scoring`)
+- [x] **PR 3.3 — Westgard Rules, CUSUM & Proficiency Testing Scoring** (`feat/westgard-cusum-pt-scoring`)
   - *Depends on:* Phase 0 *(can run in parallel with PR 3.1 and PR 3.2)*
   - *Scope:* Spec in `docs/specs/`; add Westgard/Nelson control-chart rules ($1_{2s}$, $1_{3s}$, $2_{2s}$, $R_{4s}$, $4_{1s}$, $7_x$) and CUSUM charts to `QualityControlLog`; implement $z$, $z'$, $\zeta$, and $E_n$ PT scoring in `isotools/metrology/pt.py`.
   - *Acceptance:* Synthetic shift/trend and ISO 13528 PT scoring tests pass; `make check` passes.

@@ -20,6 +20,7 @@ isotools/
 │   │   ├── PR_2_3_weighted_york_and_pit.md
 │   │   ├── PR_3_1_expanded_and_mc_uncertainty.md
 │   │   ├── PR_3_2_homogeneity_and_outliers.md
+│   │   ├── PR_3_3_westgard_cusum_pt.md
 │   │   └── TEMPLATE.md         # 1-page FIRMS/GUM metrological spec template
 │   ├── calibration_and_uncertainty.md
 │   ├── concepts_and_workflow.md
@@ -49,6 +50,7 @@ isotools/
 │   ├── metrology/              # FIRMS 3rd Ed. expanded, MC, and top-down metrology helpers
 │   │   ├── __init__.py
 │   │   ├── homogeneity.py
+│   │   ├── pt.py
 │   │   └── uncertainty.py
 │   ├── models.py               # Data classes (ReferenceMaterial)
 │   ├── pipeline/               # Composable CF-IRMS pre-calibration correction stages
@@ -112,7 +114,8 @@ isotools/
 │   ├── test_strategies.py
 │   ├── test_sulfur.py
 │   ├── test_uncertainty_budget.py
-│   └── test_weighted_york_and_pit.py
+│   ├── test_weighted_york_and_pit.py
+│   └── test_westgard_cusum_pt.py
 ├── AGENTS.md                   # AI Agents architecture & style guide
 ├── BACKLOG.md                  # Project roadmap and completed/pending tasks
 ├── file_structure.md           # Repository directory structure overview

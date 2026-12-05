@@ -6,7 +6,7 @@ import html
 import os
 import warnings
 from datetime import datetime
-from typing import Optional
+from typing import List, Optional, Tuple
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -400,6 +400,277 @@ class QualityControlLog:
     </div>
     <div>{plot_div}</div>
     <h2>Historical QA/QC Log</h2>
+    <div>{table_html}</div>
+</body>
+</html>
+"""
+        with open(filepath, "w", encoding="utf-8") as f:
+            f.write(html_doc)
+
+    def _resolve_z_scores(
+        self,
+        standard_name: str,
+        target_column: Optional[str] = None,
+        target_value: Optional[float] = None,
+        target_sd: Optional[float] = None,
+    ) -> Tuple[pd.DataFrame, np.ndarray, float, float]:
+        """Loads chronological control history and computes standardized z-scores."""
+        hist = self.get_control_history(standard_name, target_column=target_column)
+        if hist.empty:
+            raise ValueError(f"No historical QA/QC records found for '{standard_name}'.")
+
+        vals = hist["measured_value"].to_numpy(dtype=float)
+        ref_mean = float(target_value) if target_value is not None else float(np.mean(vals))
+        if target_sd is not None:
+            ref_sd = float(target_sd)
+            if ref_sd <= 0.0:
+                raise ValueError(f"target_sd must be positive (got {target_sd}).")
+        else:
+            ref_sd = float(np.std(vals, ddof=1)) if len(vals) > 1 else 0.0
+
+        z_scores = (vals - ref_mean) / ref_sd if ref_sd > 0.0 else np.zeros_like(vals)
+        return hist, z_scores, ref_mean, ref_sd
+
+    def evaluate_westgard_rules(
+        self,
+        standard_name: str,
+        target_column: Optional[str] = None,
+        target_value: Optional[float] = None,
+        target_sd: Optional[float] = None,
+    ) -> pd.DataFrame:
+        """
+        Evaluates Westgard / Nelson multi-rule Shewhart criteria (`1_2s`, `1_3s`,
+        `2_2s`, `R_4s`, `4_1s`, `7_x`) across chronological control runs for `standard_name`.
+        """
+        hist, z, _, _ = self._resolve_z_scores(
+            standard_name,
+            target_column=target_column,
+            target_value=target_value,
+            target_sd=target_sd,
+        )
+
+        rules_per_row: List[List[str]] = []
+        statuses: List[str] = []
+
+        for i in range(len(z)):
+            triggered: List[str] = []
+            zi = float(z[i])
+            if abs(zi) > 2.0:
+                triggered.append("1_2s")
+            if abs(zi) > 3.0:
+                triggered.append("1_3s")
+            if i >= 1:
+                z_prev = float(z[i - 1])
+                if (zi > 2.0 and z_prev > 2.0) or (zi < -2.0 and z_prev < -2.0):
+                    triggered.append("2_2s")
+                if (zi * z_prev < 0.0) and abs(zi - z_prev) > 4.0:
+                    triggered.append("R_4s")
+            if i >= 3:
+                w4 = z[i - 3 : i + 1]
+                if bool(np.all(w4 > 1.0)) or bool(np.all(w4 < -1.0)):
+                    triggered.append("4_1s")
+            if i >= 6:
+                w7 = z[i - 6 : i + 1]
+                if bool(np.all(w7 > 0.0)) or bool(np.all(w7 < 0.0)):
+                    triggered.append("7_x")
+
+            reject_rules = [r for r in triggered if r != "1_2s"]
+            if reject_rules:
+                status = "REJECT"
+            elif triggered:
+                status = "WARNING"
+            else:
+                status = "OK"
+
+            rules_per_row.append(triggered)
+            statuses.append(status)
+
+        out = pd.DataFrame(
+            {
+                "acquisition_date": hist["acquisition_date"] if "acquisition_date" in hist.columns else "",
+                "filename": hist["filename"] if "filename" in hist.columns else "",
+                "measured_value": hist["measured_value"].to_numpy(dtype=float),
+                "z_score": z,
+                "rules_triggered": rules_per_row,
+                "status": statuses,
+                "is_out_of_control": [s == "REJECT" for s in statuses],
+            }
+        )
+        return out
+
+    def compute_cusum(
+        self,
+        standard_name: str,
+        target_column: Optional[str] = None,
+        target_value: Optional[float] = None,
+        target_sd: Optional[float] = None,
+        k_slack: float = 0.5,
+        h_limit: float = 5.0,
+    ) -> pd.DataFrame:
+        """
+        Computes tabular standardized CUSUM (`C+`, `C-`) for detecting sustained shifts
+        in chronological QC records.
+        """
+        if k_slack < 0.0:
+            raise ValueError(f"k_slack cannot be negative (got {k_slack}).")
+        if h_limit <= 0.0:
+            raise ValueError(f"h_limit must be positive (got {h_limit}).")
+
+        hist, z, _, _ = self._resolve_z_scores(
+            standard_name,
+            target_column=target_column,
+            target_value=target_value,
+            target_sd=target_sd,
+        )
+
+        c_pos = np.zeros(len(z), dtype=float)
+        c_neg = np.zeros(len(z), dtype=float)
+        prev_pos = 0.0
+        prev_neg = 0.0
+        for i, zi in enumerate(z):
+            prev_pos = max(0.0, prev_pos + float(zi) - k_slack)
+            prev_neg = min(0.0, prev_neg + float(zi) + k_slack)
+            c_pos[i] = prev_pos
+            c_neg[i] = prev_neg
+
+        return pd.DataFrame(
+            {
+                "acquisition_date": hist["acquisition_date"] if "acquisition_date" in hist.columns else "",
+                "filename": hist["filename"] if "filename" in hist.columns else "",
+                "measured_value": hist["measured_value"].to_numpy(dtype=float),
+                "z_score": z,
+                "cusum_pos": c_pos,
+                "cusum_neg": c_neg,
+                "out_of_control": (c_pos > h_limit) | (c_neg < -h_limit),
+            }
+        )
+
+    def plot_cusum(
+        self,
+        standard_name: str,
+        target_column: Optional[str] = None,
+        target_value: Optional[float] = None,
+        target_sd: Optional[float] = None,
+        k_slack: float = 0.5,
+        h_limit: float = 5.0,
+        ax: Optional[plt.Axes] = None,
+    ) -> plt.Axes:
+        """Plots a tabular standardized CUSUM control chart for `standard_name`."""
+        cusum_df = self.compute_cusum(
+            standard_name,
+            target_column=target_column,
+            target_value=target_value,
+            target_sd=target_sd,
+            k_slack=k_slack,
+            h_limit=h_limit,
+        )
+        if ax is None:
+            _, ax = plt.subplots(figsize=(10, 5))
+
+        x_idx = np.arange(1, len(cusum_df) + 1)
+        ax.plot(x_idx, cusum_df["cusum_pos"], "o-", color="#2563eb", label="CUSUM C+")
+        ax.plot(x_idx, cusum_df["cusum_neg"], "s-", color="#7c3aed", label="CUSUM C-")
+        ax.axhline(0.0, color="#64748b", linestyle="-", linewidth=1.0)
+        ax.axhline(h_limit, color="#dc2626", linestyle="--", label=f"+h Limit (+{h_limit:.1f})")
+        ax.axhline(-h_limit, color="#dc2626", linestyle="--", label=f"-h Limit (-{h_limit:.1f})")
+
+        ax.set_title(f"Tabular CUSUM Chart: {standard_name}", fontsize=12, fontweight="bold")
+        ax.set_xlabel("Analytical Run Sequence", fontsize=10)
+        ax.set_ylabel("Standardized CUSUM (z-units)", fontsize=10)
+        ax.set_xticks(x_idx)
+        ax.grid(True, linestyle=":", alpha=0.6)
+        ax.legend(loc="best", fontsize=9)
+        return ax
+
+    def save_cusum_html(
+        self,
+        standard_name: str,
+        filepath: str,
+        target_column: Optional[str] = None,
+        target_value: Optional[float] = None,
+        target_sd: Optional[float] = None,
+        k_slack: float = 0.5,
+        h_limit: float = 5.0,
+        offline: bool = False,
+    ) -> None:
+        """Generates a standalone interactive Plotly HTML CUSUM control chart report."""
+        cusum_df = self.compute_cusum(
+            standard_name,
+            target_column=target_column,
+            target_value=target_value,
+            target_sd=target_sd,
+            k_slack=k_slack,
+            h_limit=h_limit,
+        )
+        x_labels = [f"#{i + 1}: {row['filename']} ({row['acquisition_date']})" for i, row in cusum_df.iterrows()]
+        fig = go.Figure()
+        fig.add_trace(
+            go.Scatter(
+                x=x_labels,
+                y=cusum_df["cusum_pos"].tolist(),
+                mode="lines+markers",
+                name="CUSUM C+",
+                line=dict(color="#2563eb", width=2),
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=x_labels,
+                y=cusum_df["cusum_neg"].tolist(),
+                mode="lines+markers",
+                name="CUSUM C-",
+                line=dict(color="#7c3aed", width=2),
+            )
+        )
+        fig.add_hline(y=h_limit, line_dash="dash", line_color="#dc2626", annotation_text=f"+h ({h_limit:.1f})")
+        fig.add_hline(y=-h_limit, line_dash="dash", line_color="#dc2626", annotation_text=f"-h (-{h_limit:.1f})")
+        fig.add_hline(y=0.0, line_dash="solid", line_color="#64748b")
+        fig.update_layout(
+            title=f"Tabular CUSUM Chart — {standard_name}",
+            xaxis_title="Analytical Run",
+            yaxis_title="Standardized CUSUM",
+            template="plotly_white",
+            height=480,
+        )
+
+        plot_div = pio.to_html(
+            fig,
+            full_html=False,
+            include_plotlyjs=False if offline else "cdn",
+        )
+        plotly_js = get_plotlyjs().replace("</", "<\\/") if offline else ""
+        plotly_script = f"<script>{plotly_js}</script>" if offline else ""
+        table_html = cusum_df.to_html(classes="table", border=0, index=False)
+        safe_std = html.escape(str(standard_name))
+        n_ooc = int(cusum_df["out_of_control"].sum())
+
+        html_doc = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>CUSUM Control Chart - {safe_std}</title>
+    {plotly_script}
+    <style>
+        body {{ font-family: system-ui, -apple-system, sans-serif; margin: 2rem; color: #1e293b; }}
+        h1, h2 {{ color: #0f172a; }}
+        .summary {{
+            margin-bottom: 1.5rem; padding: 1rem; background: #f8fafc;
+            border: 1px solid #e2e8f0; border-radius: 6px;
+        }}
+        table.table {{ border-collapse: collapse; width: 100%; font-size: 0.875rem; margin-top: 1rem; }}
+        table.table th, table.table td {{ border: 1px solid #cbd5e1; padding: 0.5rem 0.75rem; text-align: left; }}
+        table.table th {{ background: #f1f5f9; }}
+    </style>
+</head>
+<body>
+    <h1>Tabular CUSUM Control Chart: {safe_std}</h1>
+    <div class="summary">
+        <strong>Runs Logged:</strong> {len(cusum_df)} &nbsp;|&nbsp;
+        <strong>Parameters:</strong> k = {k_slack:.2f}, h = {h_limit:.2f} &nbsp;|&nbsp;
+        <strong>Out-of-Control Points:</strong> {n_ooc}
+    </div>
+    <div>{plot_div}</div>
+    <h2>CUSUM Values</h2>
     <div>{table_html}</div>
 </body>
 </html>
