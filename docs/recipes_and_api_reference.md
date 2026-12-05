@@ -155,6 +155,48 @@ generate_dual_isotope_html_report(
 
 ---
 
+### Recipe 4: Multi-Lab `LabProfile`, Sulfur ($\delta^{34}\text{S}$), Monte Carlo & Metrology Checks
+
+```python
+from isotools import (
+    SULFUR_34S,
+    Batch,
+    LabProfile,
+    QualityControlLog,
+    YorkLinear,
+    compute_top_down_uncertainty,
+    dixon_q_test,
+    evaluate_pt_table,
+    propagate_monte_carlo,
+    test_homogeneity_anova,
+)
+
+# 1. Load external TOML LabProfile and CSV/Excel run (e.g. bulk Sulfur vs VCDT)
+profile = LabProfile.from_toml("examples/profiles/example_lab_profile.toml")
+batch = Batch.from_csv("sulfur_run.csv", config=SULFUR_34S, profile=profile)
+batch.set_anchors(["IAEA-S-1", "IAEA-S-2", "IAEA-S-3"])
+batch.set_controls(["IAEA-SO-5"])
+batch.process(strategy=YorkLinear())
+
+# 2. GUM-S1 Monte Carlo validation alongside Welch-Satterthwaite expanded U
+mc_summary = propagate_monte_carlo(batch, n_trials=10_000, seed=42)
+
+# 3. Homogeneity ANOVA, Dixon Q outlier screening, & ISO 13528 PT scoring
+hom_res = test_homogeneity_anova([[10.1, 10.2], [10.3, 10.2], [10.0, 10.1]], sigma_pt=0.25)
+outlier_res = dixon_q_test([10.1, 10.2, 10.0, 10.3, 12.8])
+pt_scores = evaluate_pt_table(batch.get_qaqc(round_decimals=None), sigma_pt=0.25)
+
+batch.save_report("Sulfur_34S_Report.xlsx", homogeneity_result=hom_res, pt_scores=pt_scores)
+
+# 4. Westgard rules, CUSUM & Nordtest top-down uncertainty on longitudinal QC logs
+qc_log = QualityControlLog("laboratory_qc_log.csv")
+westgard_df = qc_log.evaluate_westgard_rules("IAEA-SO-5", target_column="d34s")
+cusum_df = qc_log.compute_cusum("IAEA-SO-5", target_column="d34s")
+nordtest_u = compute_top_down_uncertainty(qc_log, "IAEA-SO-5", target_column="d34s")
+```
+
+---
+
 ### Recipe 3: Long-Term Laboratory QA/QC Logging & Shewhart Control Charts
 
 This recipe logs quality control monitor standard performance across multiple analytical batches to track longitudinal instrument stability under ISO/IEC 17025.
@@ -205,7 +247,8 @@ The primary object representing an analytical sequence.
 
 | Method / Property | Arguments | Description |
 | :--- | :--- | :--- |
-| `Batch(...)` | `filepath`, `config`, `sheet_name=0`, `custom_standards=None` | Initializes and cleans the dataset via `IsodatReader` (with optional batch-local `ReferenceMaterial` list). |
+| `Batch(...)` | `filepath`, `config`, `sheet_name=0`, `custom_standards=None`, `profile=None`, `reader=None` | Initializes and cleans the dataset via auto-detected or explicit `BaseReader` (`IsodatReader`, `CsvReader`, `DataFrameReader`), applying optional TOML `LabProfile` overrides. |
+| `Batch.from_dataframe(...)` | `df`, `config`, `...` | Constructs a `Batch` directly from an in-memory `pd.DataFrame`. |
 | `set_anchors(names)` | `List[str \| ReferenceMaterial]` | Registers standards used to fit the calibration curve. |
 | `set_controls(names)` | `List[str \| ReferenceMaterial]` | Registers standards used for QC accuracy/trueness verification. |
 | `set_drift_monitors(names)` | `List[str \| ReferenceMaterial]` | Registers standards used to monitor instrumental drift. |
@@ -214,21 +257,22 @@ The primary object representing an analytical sequence.
 | `reset_exclusions()` | — | Clears all row exclusions and recomputes the pipeline. |
 | `exclude_first_injections(n_skip)` | `int` | Automatically excludes the first $k$ physical injections of each contiguous vial run. |
 | `apply_memory_correction(...)` | `coefficients=None`, `max_injections=3` | Applies Gröning carryover correction. Auto-estimates or uses manual coefficients. |
-| `apply_blank_correction(...)` | `blank_identifier="bco cap"`, `area_column=None` | Subtracts blank mass-balance contribution from area and delta values. |
+| `apply_blank_correction(...)` | `blank_identifier="bco cap"`, `area_column=None` | Subtracts direct empty-capsule blank mass-balance contribution from area and delta values. |
+| `apply_indirect_blank_correction(...)` | `standards`, `area_column=None` | Estimates blank peak area and $\delta$ indirectly via varying-mass standard regression (`IndirectBlankStage`). |
 | `check_linearity(...)` | `substance_name=None`, `area_column=None`, `use_working=True` | Runs OLS regression of delta vs peak area/amplitude. |
 | `apply_linearity_correction(...)` | `slope=None`, `substance_name=None`, `area_ref=None`, `area_column=None`, `slope_std_err=0.0` | Applies peak-size linearity correction relative to $A_{\text{ref}}$. |
 | `check_drift(...)` | `use_working=False` | Evaluates linear drift rate (‰ per row) for registered drift monitors. |
-| `apply_drift_correction(monitor_name)` | `str` | Subtracts linear drift slope based on the specified drift monitor. |
-| `calibrate_elemental_composition(...)` | `standards=None`, `area_column=None` | Calibrates elemental weight percent (`%C`, `%N`) using sample weight (`Amount`). |
+| `apply_drift_correction(...)` | `monitor_name`, `method="linear"` | Applies `"linear"`, `"bracketing"`, or `"quadratic"` drift correction stage. |
+| `calibrate_elemental_composition(...)` | `standards=None`, `area_column=None` | Calibrates elemental weight percent (`%C`, `%N`, `%S`) using sample weight (`Amount`). |
 | `join_metadata(...)` | `metadata`, `on="sample_name"` | Joins external DataFrame or CSV/Excel metadata to replicates and summary reports. |
-| `process(strategy, ...)` | `strategy`, `use_method_precision=False` | Fits calibration strategy, normalizes all samples, and propagates uncertainty. |
+| `process(strategy, ...)` | `strategy`, `use_method_precision=False` | Fits calibration strategy, normalizes all samples, and propagates $u_c$ and Welch-Satterthwaite $U$. |
 | `report` | *Property* | Returns client results table rounded to 2 decimal places. |
-| `get_report(round_decimals=None)` | `Optional[int]` | Returns client results table with configurable (or unrounded) precision. |
+| `get_report(...)` | `round_decimals=None`, `include_expanded=True` | Returns client results table (with `expanded_uncertainty`, `coverage_factor`, `eff_dof` by default) at configurable precision. |
 | `qaqc` | *Property* | Returns Control trueness summary with $E_n$ scores (rounded to 2 decimals). |
 | `get_qaqc(round_decimals=None)` | `Optional[int]` | Returns Control trueness summary with configurable (or unrounded) precision. |
 | `uncertainty_budget` | *Property* | Returns percentage breakdown of combined uncertainty variance sources. |
 | `alerts` | *Property* | DataFrame listing all flagged outlier diagnostic notices and failure modes. |
-| `save_report(filepath, ...)` | `str`, `round_decimals=None` | Exports multi-sheet ISO 17025 Excel file (`Results`, `QAQC`, `Uncertainty_Budget`, `Alerts`, `Replicates`, `Parameters`) at full precision by default. |
+| `save_report(filepath, ...)` | `str`, `round_decimals=None`, `homogeneity_result=None`, `pt_scores=None` | Exports multi-sheet ISO 17025 Excel workbook (`Results`, `QAQC`, `Uncertainty_Budget`, `Alerts`, `Replicates`, `Parameters`, plus optional `Homogeneity` and `PT_Scores`). |
 | `save_html_report(filepath, ...)` | `str`, `offline=False`, `lab_name=None`, `logo_path=None` | Generates standalone interactive ISO 17025 HTML report with optional offline JS and custom lab branding. |
 
 ---
@@ -242,6 +286,8 @@ All strategies inherit from `CalibrationStrategy` and implement `.fit()` and `.p
 | `SinglePointOffset` | Single anchor available ($K = 1$). Assumes unit slope $m = 1$. | Propagates anchor replicate SEM and certificate uncertainty $u_{\text{true}}$ via Kragten perturbation. |
 | `TwoPointLinear` | Standard IUPAC/IAEA 2-anchor bracketing ($K = 2$). | Propagates measured SEM and certificate uncertainties of both anchors via Kragten perturbation. |
 | `MultiPointLinear` | 3 or more anchors ($K \ge 3$). Ordinary Least Squares regression. | Propagates sample repeatability and anchor measured/certified uncertainties via FIRMS-aligned Kragten perturbation, and runs a $\chi^2$ lack-of-fit diagnostic (`batch.alerts`). |
+| `WeightedLinear` | 3 or more anchors ($K \ge 3$) with heterogeneous replicate precisions. | Inverse-variance ($1/u_r^2$) weighted least squares + Kragten propagation and lack-of-fit $\chi^2$. |
+| `YorkLinear` | Anchors with non-negligible $u_r$ and $u_{\text{true}}$ errors-in-variables. | Iterative York (2004) fit weighting both axes + Kragten propagation and lack-of-fit $\chi^2$. |
 
 ---
 
@@ -256,6 +302,22 @@ Manages longitudinal laboratory QA/QC tracking.
 | `get_control_history(...)` | `standard_name`, `target_column=None` | Returns historical DataFrame of measurements for a control standard. |
 | `plot_shewhart(...)` | `standard_name`, `target_column=None` | Plots a Matplotlib Shewhart chart with $\pm 2s$ warning and $\pm 3s$ action limits. |
 | `save_shewhart_html(...)` | `standard_name`, `filepath`, `target_column=None`, `offline=False` | Exports a standalone interactive Plotly HTML Shewhart dashboard. |
+| `evaluate_westgard_rules(...)` | `standard_name`, `target_column=None`, `target_value=None`, `target_sd=None` | Evaluates Westgard/Nelson multi-rules (`1_2s`, `1_3s`, `2_2s`, `R_4s`, `4_1s`, `7_x`). |
+| `compute_cusum(...)` | `standard_name`, `k_slack=0.5`, `h_limit=5.0` | Computes tabular standardized $C^+$/$C^-$ CUSUM statistics and out-of-control flags. |
+| `plot_cusum(...)` / `save_cusum_html(...)` | `standard_name`, `...` | Matplotlib and standalone HTML interactive CUSUM charts. |
+
+---
+
+### Metrology Suite (`isotools.metrology`)
+
+| Helper / Model | Purpose | Reference Basis |
+| :--- | :--- | :--- |
+| `welch_satterthwaite`, `coverage_factor`, `compute_batch_expanded_uncertainty` | Effective DoF $\nu_{\text{eff}}$, Student-$t$ factor $k$, and $U = k \cdot u_c$. | GUM JCGM 100:2008 |
+| `propagate_monte_carlo` | Vectorized joint pipeline distribution propagation across stages & anchors. | GUM-S1 JCGM 101:2008 |
+| `compute_top_down_uncertainty` | Combines within-lab reproducibility and bias from `QualityControlLog`. | Nordtest TR 537 |
+| `test_homogeneity_anova`, `combine_sampling_uncertainty` | Between/within unit ANOVA ($s_{\text{bb}}$, $u_{\text{bb}}$) & sampling quadrature. | ISO 13528 / ISO Guide 35 |
+| `cochran_test`, `grubbs_test`, `dixon_q_test` | Variance homogeneity and univariate small-$N$ outlier hypothesis tests. | ISO 5725 / Rorabacher (1991) |
+| `compute_pt_scores`, `evaluate_pt_table` | Interlaboratory PT performance metrics ($z$, $z'$, $\zeta$, $E_n$). | ISO 13528:2022 |
 
 ---
 
@@ -277,3 +339,4 @@ Manages longitudinal laboratory QA/QC tracking.
 | `WATER_H` | `d2h` | `H` | `VSMOW-SLAP` | `Ampl 2` / `Area 2` |
 | `WATER_O` | `d18o` | `O` | `VSMOW-SLAP` | `Ampl 28` / `Area 28` |
 | `CARBON_13C` | `d13c` | `C` | `VPDB` | `Ampl 44` / `Area 44` |
+| `SULFUR_34S` | `d34s` | `S` | `VCDT` | `Ampl 64` / `Area 64` |

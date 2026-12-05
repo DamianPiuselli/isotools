@@ -12,9 +12,13 @@ from isotools import (
     WATER_H,
     WATER_O,
     Batch,
+    LabProfile,
     SinglePointOffset,
     TwoPointLinear,
+    YorkLinear,
+    evaluate_pt_table,
     generate_dual_isotope_html_report,
+    test_homogeneity_anova,
 )
 
 
@@ -313,3 +317,134 @@ def test_html_report_configurable_lab_branding(mock_reader_cls, tmp_path):
     dual_branded_html = dual_branded_path.read_text(encoding="utf-8")
     assert "Dual Custom Lab" in dual_branded_html
     assert "data:image/png;base64," in dual_branded_html
+
+
+def test_v1_excel_and_html_reporting_new_stages_homogeneity_pt_and_profile(tmp_path):
+    """Verify PR 3.4 Excel sheets, new stage lineage in HTML/Parameters, ∞ formatting, and LabProfile dual-report branding."""
+    rows = []
+    # Monitor with mild quadratic drift
+    for r in (1, 4, 8, 12):
+        dr = r - 6.25
+        rows.append(
+            {
+                "row": r,
+                "sample_name": "IAEA-600",
+                "peak_nr": 2,
+                "d15n": 1.0 + 0.05 * dr + 0.004 * (dr**2),
+                "area_28": 20.0,
+                "amp_28": 1500.0,
+            }
+        )
+    # Varying-mass anchors for IndirectBlankStage + YorkLinear calibration (3 distinct standards)
+    for r, name, d_true, area in (
+        (2, "USGS40", -4.52, 8.0),
+        (3, "USGS40", -4.52, 24.0),
+        (5, "IAEA-N1", 0.43, 10.0),
+        (6, "IAEA-N1", 0.43, 25.0),
+        (7, "USGS41a", 47.55, 9.0),
+        (9, "USGS41a", 47.55, 22.0),
+    ):
+        a_blk = 0.5
+        d_blk = -15.0
+        a_net = area - a_blk
+        d_meas = (a_net * d_true + a_blk * d_blk) / area
+        dr = r - 6.25
+        d_meas += 0.05 * dr + 0.004 * (dr**2)
+        rows.append(
+            {
+                "row": r,
+                "sample_name": name,
+                "peak_nr": 2,
+                "d15n": d_meas,
+                "area_28": area,
+                "amp_28": 1500.0,
+            }
+        )
+    rows.append(
+        {
+            "row": 10,
+            "sample_name": "Sample_N1",
+            "peak_nr": 2,
+            "d15n": 12.0,
+            "area_28": 18.0,
+            "amp_28": 1400.0,
+        }
+    )
+
+    batch = Batch.from_dataframe(pd.DataFrame(rows).sort_values("row"), NITROGEN)
+    batch.set_drift_monitors(["IAEA-600"])
+    batch.apply_drift_correction("IAEA-600", method="quadratic")
+    batch.set_anchors(["USGS40", "IAEA-N1", "USGS41a"])
+    batch.set_controls(["IAEA-600"])
+    batch.apply_indirect_blank_correction(["USGS40", "USGS41a"])
+    batch.process(YorkLinear(), use_method_precision=True)
+
+    hom = test_homogeneity_anova([[10.1, 10.2], [10.3, 10.2], [10.0, 10.1]], sigma_pt=0.2)
+    pt_df = evaluate_pt_table(batch.get_qaqc(round_decimals=None), sigma_pt=0.2)
+
+    xlsx_path = tmp_path / "v1_report.xlsx"
+    batch.save_report(str(xlsx_path), homogeneity_result=hom, pt_scores=pt_df)
+
+    xl = pd.ExcelFile(xlsx_path)
+    assert "Homogeneity" in xl.sheet_names
+    assert "PT_Scores" in xl.sheet_names
+    res_df = xl.parse("Results")
+    for col in ("expanded_uncertainty", "coverage_factor", "eff_dof"):
+        assert col in res_df.columns
+    params_df = xl.parse("Parameters", index_col=0)["Value"]
+    assert params_df["Blank Method"] == "indirect_varying_mass"
+    assert params_df["Drift Method"] == "quadratic"
+    assert "Lack-of-Fit Reduced Chi2" in params_df.index
+
+    # Single-isotope HTML renders new stages without error
+    html_path = tmp_path / "v1_single.html"
+    batch.save_html_report(str(html_path), lab_name="Metro Lab")
+    html_text = html_path.read_text(encoding="utf-8")
+    assert "Indirect (Varying-Mass Regression)" in html_text
+    assert "Quadratic Polynomial" in html_text
+    assert "expanded_uncertainty" in html_text
+
+    # Pure Type B uncertainties (use_method_precision=True, no finite-DoF stages) render ∞ in HTML
+    df_inf = pd.DataFrame(
+        {
+            "row": [1, 2, 3],
+            "sample_name": ["USGS32", "USGS34", "Sample_Inf"],
+            "peak_nr": [2, 2, 2],
+            "d15n": [180.0, -1.8, 12.0],
+            "amp_28": [1500.0] * 3,
+        }
+    )
+    b_inf = Batch.from_dataframe(df_inf, NITROGEN)
+    b_inf.set_anchors(["USGS32", "USGS34"])
+    b_inf.process(TwoPointLinear(), use_method_precision=True)
+    inf_html_path = tmp_path / "inf.html"
+    b_inf.save_html_report(str(inf_html_path))
+    assert "∞" in inf_html_path.read_text(encoding="utf-8")
+
+    # Bracketing drift batch (13C) & dual-isotope profile resolution (13C + 15N)
+    df_b = pd.DataFrame(
+        {
+            "row": [1, 2, 3, 4, 5],
+            "sample_name": ["IAEA-600", "USGS40", "USGS41a", "Sample_N1", "IAEA-600"],
+            "peak_nr": [3] * 5,
+            "d13c": [-27.7, -26.4, 36.5, -20.0, -27.5],
+            "amp_44": [1500.0] * 5,
+        }
+    )
+    b_brack = Batch.from_dataframe(df_b, CARBON_13C)
+    b_brack.set_drift_monitors(["IAEA-600"])
+    b_brack.apply_drift_correction("IAEA-600", method="bracketing")
+    b_brack.set_anchors(["USGS40", "USGS41a"])
+    b_brack.process(TwoPointLinear())
+
+    brack_html_path = tmp_path / "brack.html"
+    b_brack.save_html_report(str(brack_html_path))
+    assert "Piecewise Bracketing" in brack_html_path.read_text(encoding="utf-8")
+
+    prof = LabProfile(name="Profile Dual Lab")
+    dual_path = tmp_path / "dual_prof.html"
+    generate_dual_isotope_html_report(b_brack, batch, str(dual_path), profile=prof)
+    dual_text = dual_path.read_text(encoding="utf-8")
+    assert "Profile Dual Lab" in dual_text
+    assert "Piecewise Bracketing" in dual_text
+    assert "Quadratic Polynomial" in dual_text

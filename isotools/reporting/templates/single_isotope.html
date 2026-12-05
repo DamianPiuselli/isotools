@@ -43,6 +43,9 @@
             </p>
             {% if blank_correction_applied and blank_info %}
             <p style="margin: 4px 0; font-size: 0.85rem;"><strong>Blank Identifier:</strong> {{ blank_info.identifier }}</p>
+            {% if blank_method == "indirect_varying_mass" %}
+            <p style="margin: 4px 0; font-size: 0.85rem;"><strong>Method:</strong> Indirect (Varying-Mass Regression)</p>
+            {% endif %}
             <p style="margin: 4px 0; font-size: 0.85rem;"><strong>Mean Area:</strong> {{ "%.3f"|format(blank_info.mean_area) }} ± {{ "%.3f"|format(blank_info.std_area) }}</p>
             <p style="margin: 4px 0; font-size: 0.85rem;"><strong>Mean Delta:</strong> {{ "%.3f"|format(blank_info.mean_delta) }} ± {{ "%.3f"|format(blank_info.std_delta) }} ‰</p>
             {% endif %}
@@ -78,7 +81,11 @@
                     <span class="badge badge-danger">Not Applied</span>
                 {% endif %}
             </p>
-            {% if drift_correction_applied and drift_slope is not none %}
+            {% if drift_correction_applied and drift_info and drift_info.method == "quadratic" %}
+            <p style="margin: 2px 0 2px 10px; font-size: 0.82rem; color: #475569;">• <strong>Method:</strong> Quadratic Polynomial (c₁={{ "%.4f"|format(drift_info.c1) }}, c₂={{ "%.5f"|format(drift_info.c2) }})</p>
+            {% elif drift_correction_applied and drift_info and drift_info.method == "bracketing" %}
+            <p style="margin: 2px 0 2px 10px; font-size: 0.82rem; color: #475569;">• <strong>Method:</strong> Piecewise Bracketing ({{ drift_info.block_rows|length }} monitor blocks)</p>
+            {% elif drift_correction_applied and drift_slope is not none %}
             <p style="margin: 2px 0 2px 10px; font-size: 0.82rem; color: #475569;">• <strong>Slope:</strong> {{ "%.4f"|format(drift_slope) }} ‰/row</p>
             {% if drift_ci95 is not none %}
             <p style="margin: 2px 0 2px 10px; font-size: 0.82rem; color: #475569;">• <strong>95% CI:</strong> [{{ "%.4f"|format(drift_slope - drift_ci95) }}, {{ "%.4f"|format(drift_slope + drift_ci95) }}]</p>

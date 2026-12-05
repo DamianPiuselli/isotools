@@ -148,3 +148,54 @@ Propagating the elemental uncertainties:
 $$
 u(\text{C/N}_{\text{atomic}}) = \text{C/N}_{\text{atomic}} \times \sqrt{\left(\frac{u(w_{\text{C}})}{w_{\text{C}}}\right)^2 + \left(\frac{u(w_{\text{N}})}{w_{\text{N}}}\right)^2}
 $$
+
+---
+
+## Expanded Pre-Calibration & Regression Strategies (FIRMS 3rd Edition)
+
+### 1. Varying-Mass Indirect Blank (`IndirectBlankStage`)
+When dedicated empty-capsule blanks are unavailable or unreliable, `batch.apply_indirect_blank_correction(standards)` fits Ohlsson & Wallmark (1999):
+
+$$
+\delta_{\text{meas}, i} - T_i = c + \frac{\theta_1}{A_i} + \theta_2 \left(\frac{-T_i}{A_i}\right)
+$$
+
+where $\hat{A}_{\text{blk}} = \theta_2$ and $\hat{\delta}_{\text{blk}} = \theta_1 / \theta_2 + c$, propagating parameter covariance jointly into Kragten and Monte Carlo uncertainty estimates.
+
+### 2. Piecewise Bracketing & Quadratic Drift (`BracketingDriftStage`, `QuadraticDriftStage`)
+`batch.apply_drift_correction(monitor, method=...)` supports `"linear"`, `"bracketing"` (piecewise linear interpolation across contiguous monitor blocks), and `"quadratic"` ($c_1 \Delta r + c_2 \Delta r^2$ centered at monitor mean row), all wired into `Batch.stages` for joint uncertainty propagation.
+
+### 3. Weighted & Errors-in-Variables Calibration (`WeightedLinear`, `YorkLinear`)
+* **`WeightedLinear`:** Weighted least squares using inverse anchor measurement variance ($1/u_r^2$).
+* **`YorkLinear`:** Iterative York et al. (2004) regression jointly weighting anchor measurement SEM ($u_r$) and certified reference uncertainty ($u_{\text{true}}$), reporting $\chi^2_{\text{red}}$ and lack-of-fit $p$-values alongside Kragten uncertainties.
+
+---
+
+## FIRMS / GUM Expanded Uncertainty, Monte Carlo & Top-Down Estimators
+
+### 1. Welch-Satterthwaite Expanded Uncertainty (`isotools.metrology.uncertainty`)
+`Batch.process()` preserves 1$\sigma$ `combined_uncertainty` ($u_c$) internally while computing effective degrees of freedom $\nu_{\text{eff}}$ via Welch-Satterthwaite and Student-$t$ expanded uncertainty $U = k \cdot u_c$ (`expanded_uncertainty`, `coverage_factor`, `eff_dof`):
+
+$$
+\nu_{\text{eff}} = \frac{u_c^4}{\sum_i \frac{u_i^4}{\nu_i}}, \qquad k = t_{(1+p)/2,\, \nu_{\text{eff}}}, \qquad U = k \cdot u_c
+$$
+
+Type B terms (method precision floor, certified $u_{\text{true}}$) carry $\nu_i = \infty$.
+
+### 2. GUM-S1 Monte Carlo (`propagate_monte_carlo`)
+Draws joint Gaussian trials across active stage `PerturbationParam`s, anchor means/certificates, and sample means, propagating non-linear transformations (such as blank mass balance) to report `mc_mean`, `mc_std`, and empirical `[mc_ci_low, mc_ci_high]`.
+
+### 3. Nordtest TR 537 Top-Down Estimator (`compute_top_down_uncertainty`)
+Combines longitudinal within-lab reproducibility ($u_{R_w}$) and bias uncertainty ($u_{\text{bias}}$) from `QualityControlLog`:
+
+$$
+u_{\text{bias}} = \sqrt{\bar b^2 + \frac{s_b^2}{n} + u_{C_{\text{ref}}}^2}, \qquad u_c = \sqrt{u_{R_w}^2 + u_{\text{bias}}^2}, \qquad U = k \cdot u_c
+$$
+
+---
+
+## Homogeneity, Sampling, Outliers & PT Scoring (`isotools.metrology`)
+
+* **Homogeneity ANOVA (`test_homogeneity_anova`):** ISO 13528:2022 Annex B / ISO Guide 35 one-way ANOVA ($s_w$, $s_{\text{bb}}$, repeatability-limited $u_{\text{bb}}^*$, $u_{\text{bb}} = \max(s_{\text{bb}}, u_{\text{bb}}^*)$) with ISO 13528 ($0.3\sigma_{\text{pt}}$) and Fearn-Thompson checks, plus quadrature combination via `combine_sampling_uncertainty()`.
+* **Classical Outlier Tests:** Cochran's variance test (`cochran_test`), Grubbs' single-outlier test (`grubbs_test`), and Rorabacher (1991) Dixon $Q_{10}$ test (`dixon_q_test` for $3 \le N \le 10$).
+* **Longitudinal QC & PT Scoring:** `QualityControlLog.evaluate_westgard_rules()` ($1_{2s}$, $1_{3s}$, $2_{2s}$, $R_{4s}$, $4_{1s}$, $7_x$), `QualityControlLog.compute_cusum()`, and ISO 13528 PT scoring (`compute_pt_scores`, `evaluate_pt_table`) for $z$, $z'$, $\zeta$, and $E_n$.

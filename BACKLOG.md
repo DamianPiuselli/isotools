@@ -71,9 +71,9 @@ Roadmap for evolving **isotools** from a single-lab CF-IRMS toolkit (`v0.1.0`) i
   - *Scope:* Spec in `docs/specs/`; add Westgard/Nelson control-chart rules ($1_{2s}$, $1_{3s}$, $2_{2s}$, $R_{4s}$, $4_{1s}$, $7_x$) and CUSUM charts to `QualityControlLog`; implement $z$, $z'$, $\zeta$, and $E_n$ PT scoring in `isotools/metrology/pt.py`.
   - *Acceptance:* Synthetic shift/trend and ISO 13528 PT scoring tests pass; `make check` passes.
 
-- [ ] **PR 3.4 — v1.0 Reporting, Lab Branding & Documentation Sync** (`feat/v1-reporting-and-docs-sync`)
+- [x] **PR 3.4 — v1.0 Reporting, Lab Branding & Documentation Sync** (`feat/v1-reporting-and-docs-sync`)
   - *Depends on:* PR 1.3, PR 2.2, PR 2.3, PR 3.1, PR 3.2, PR 3.3
-  - *Scope:* Surface `expanded_uncertainty`, `coverage_factor`, `eff_dof`, $\delta^{34}\text{S}$ / `%S`, `LabProfile` branding, and homogeneity/PT summaries in `isotools/reporting/excel.py` and `isotools/reporting/html.py`; update `docs/` and remove deprecated `v0.x` shims on `v1.0` release.
+  - *Scope:* Surface `expanded_uncertainty`, `coverage_factor`, `eff_dof`, $\delta^{34}\text{S}$ / `%S`, `LabProfile` branding, and homogeneity/PT summaries in `isotools/reporting/excel.py` and `isotools/reporting/html.py`; update `docs/`. *(Note: `v0.x` deprecated shims remain active with `DeprecationWarning` through `v0.x` and will be removed on the final `v1.0` release tag.)*
   - *Acceptance:* All Excel/HTML tests and `make check` pass.
 
 ---

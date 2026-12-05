@@ -1310,12 +1310,25 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         """
         return self.get_qaqc(round_decimals=2)
 
-    def save_report(self, filepath: str, round_decimals: Optional[int] = None):
+    def save_report(
+        self,
+        filepath: str,
+        round_decimals: Optional[int] = None,
+        homogeneity_result: Optional[Any] = None,
+        pt_scores: Optional[pd.DataFrame] = None,
+    ):
         """
-        Exports Results, QAQC, Uncertainty_Budget, Alerts, Replicates, and Parameters
-        tables to an Excel workbook (preserving full floating-point precision by default).
+        Exports Results, QAQC, Uncertainty_Budget, Alerts, Replicates, Parameters,
+        and optional Homogeneity / PT_Scores tables to an Excel workbook
+        (preserving full floating-point precision by default).
         """
-        export_batch_to_excel(self, filepath, round_decimals=round_decimals)
+        export_batch_to_excel(
+            self,
+            filepath,
+            round_decimals=round_decimals,
+            homogeneity_result=homogeneity_result,
+            pt_scores=pt_scores,
+        )
 
     def save_html_report(
         self,

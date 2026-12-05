@@ -10,15 +10,18 @@
 - **Batch-Centric Architecture**  
   Encapsulates raw data, sequence corrections, and diagnostic audits in a single reproducible `Batch` object.
 
-- **Canonical CF-IRMS Correction Pipeline**  
-  Enforces the physical order of operations deterministically regardless of execution order:  
-  `Exclusions` $\rightarrow$ `Memory` $\rightarrow$ `Blank` $\rightarrow$ `Linearity` $\rightarrow$ `Linear Drift` $\rightarrow$ `Scale Normalization`.
+- **Canonical Composable CF-IRMS Pipeline**  
+  Deterministically executes composable `CorrectionStage` stages regardless of call order:  
+  `Exclusions` $\rightarrow$ `Memory` $\rightarrow$ `Blank (Direct or Indirect)` $\rightarrow$ `Linearity` $\rightarrow$ `Drift (Linear, Bracketing, or Quadratic)` $\rightarrow$ `Scale Normalization (OLS, WLS, or York)`.
 
-- **Rigorous Kragten Uncertainty Propagation**  
-  Propagates sample repeatability, certified anchor uncertainties ($1\sigma$), and joint pre-calibration variance (`blank`, `linearity`, `drift`) into a full FIRMS-aligned percentage budget (`batch.uncertainty_budget`).
+- **FIRMS 3rd Edition Metrology & Uncertainty Propagation**  
+  Propagates sample repeatability, certified anchor uncertainties ($1\sigma$), and joint pre-calibration variance (`blank`, `linearity`, `drift`) via Kragten and GUM-S1 Monte Carlo (`propagate_monte_carlo`), reporting $u_c$ alongside Welch-Satterthwaite `expanded_uncertainty` ($U$), `coverage_factor` ($k$), and `eff_dof` ($\nu_{\text{eff}}$), plus Nordtest TR 537 top-down estimators, ISO 13528 homogeneity ANOVA, classical outlier tests (Cochran, Grubbs, Dixon $Q$), and PT scoring ($z$, $z'$, $\zeta$, $E_n$).
 
-- **Automated QA/QC & Trueness Diagnostics**  
-  Automated detection for missing sample peaks, autosampler double drops, peak-area anomalies, and small $N$ replicate flyer pinpointing, alongside ISO 17025 $E_n$ scores and longitudinal Shewhart control charts (`QualityControlLog`).
+- **Multi-Lab Profiles & Pluggable Readers**  
+  Separates certified international reference materials (`DEFAULT_STANDARDS`) from laboratory-specific working standards, method precisions, peak filters, and branding via external TOML `LabProfile` configurations, with pluggable `IsodatReader`, `CsvReader`, and `Batch.from_dataframe()` ingestion across $\delta^{15}\text{N}$, $\delta^{13}\text{C}$, $\delta^2\text{H}$, $\delta^{18}\text{O}$, and $\delta^{34}\text{S}$ (`SULFUR_34S`).
+
+- **Automated QA/QC, Westgard Rules & CUSUM Charts**  
+  Automated detection for missing peaks, double drops, area anomalies, replicate flyers, and PIT matrix checks, alongside Westgard rules ($1_{2s}$, $1_{3s}$, $2_{2s}$, $R_{4s}$, $4_{1s}$, $7_x$), tabular CUSUM, ISO 17025 $E_n$ scores, and longitudinal Shewhart/CUSUM charts (`QualityControlLog`).
 
 - **Water Isotope & Elemental Models**  
   Gröning memory carryover correction and first $k$ injection filtering for water ($\delta^2\text{H}$, $\delta^{18}\text{O}$), plus elemental %C, %N, and atomic C/N calibration for solid EA-IRMS.
@@ -27,7 +30,7 @@
   Pre-loaded IAEA, USGS, and NIST standards database with case-insensitive alias matching and seamless external field metadata joining (`batch.join_metadata()`).
 
 - **ISO 17025 Audit Reporting**  
-  Generates multi-sheet Excel workbooks (`.save_report()`) and standalone interactive Plotly HTML dashboards for single- and dual-isotope workflows with offline air-gapped support (`offline=True`).
+  Generates multi-sheet Excel workbooks (`.save_report()`, with optional `Homogeneity` and `PT_Scores` sheets) and standalone interactive Plotly HTML dashboards for single- and dual-isotope workflows with `LabProfile` branding and offline air-gapped support (`offline=True`).
 
 ## Installation
 

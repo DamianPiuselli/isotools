@@ -6,7 +6,7 @@ import base64
 import io
 import os
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
@@ -558,6 +558,15 @@ def _create_linearity_plot(batch) -> str:  # pylint: disable=too-many-locals,too
     )
 
 
+def _format_results_for_html(df: pd.DataFrame) -> pd.DataFrame:
+    """Replaces infinite effective degrees-of-freedom values with '∞' for clean HTML display."""
+    out = df.copy()
+    for col in out.columns:
+        if col == "eff_dof" or str(col).startswith("eff_dof_"):
+            out[col] = out[col].apply(lambda v: "∞" if pd.notna(v) and np.isinf(float(v)) else v)
+    return out
+
+
 def _format_qaqc_table_html(batch, include_units: bool = False) -> Optional[str]:
     """Formats a processed Batch's QA/QC table as HTML, or returns None if unavailable."""
     if batch.summary is None or batch.qaqc.empty:
@@ -592,7 +601,7 @@ def generate_html_report(  # pylint: disable=too-many-arguments,too-many-positio
     alerts = batch.alerts.to_dict("records") if not batch.alerts.empty else []
 
     if batch.summary is not None:
-        results_df = batch.report.copy().reset_index()
+        results_df = _format_results_for_html(batch.report).reset_index()
         results_df.rename(
             columns={"group_name": "Sample Identifier", "index": "Sample Identifier"},
             inplace=True,
@@ -773,7 +782,9 @@ def _extract_iso_info(batch) -> dict:
         "memory_info": getattr(batch, "memory_info", None),
         "blank_correction_applied": batch.blank_correction_applied,
         "blank_info": batch.blank_info,
+        "blank_method": (batch.blank_info.get("method", "direct") if isinstance(batch.blank_info, dict) else None),
         "drift_correction_applied": batch.drift_correction_applied,
+        "drift_info": getattr(batch, "drift_info", None),
         "drift_monitor_used": batch.drift_monitor_used if batch.drift_correction_applied else "None",
         "drift_slope": getattr(batch, "drift_slope", None),
         "drift_ci95": getattr(batch, "drift_ci95", None),
@@ -850,6 +861,7 @@ def _build_dual_results_table_html(batch1, batch2, t1: str, t2: str) -> str:
     merged = _compute_dual_derived_columns(merged, t1, t2, f"corrected_{t1}", f"corrected_{t2}")
     num_cols = merged.select_dtypes(include=[np.number]).columns
     merged[num_cols] = merged[num_cols].round(2)
+    merged = _format_results_for_html(merged)
 
     merged_df = merged.reset_index()
     merged_df.rename(
@@ -867,10 +879,15 @@ def generate_dual_isotope_html_report(  # pylint: disable=too-many-arguments,too
     offline: bool = False,
     lab_name: Optional[str] = None,
     logo_path: Optional[str] = None,
+    profile: Optional[Any] = None,
 ):
     """
     Renders two processed Batch objects into a unified ISO 17025 Dual Isotope HTML report.
     """
+    active_profile = profile if profile is not None else getattr(batch1, "profile", None)
+    resolved_lab_name = lab_name if lab_name is not None else (active_profile.name if active_profile else None)
+    resolved_logo_path = logo_path if logo_path is not None else (active_profile.logo_path if active_profile else None)
+
     template_dir = os.path.join(os.path.dirname(__file__), "templates")
     env = Environment(
         loader=FileSystemLoader(template_dir),
@@ -896,8 +913,8 @@ def generate_dual_isotope_html_report(  # pylint: disable=too-many-arguments,too
         "plotly_js_inline": inline_plotly,
         "is_processed": is_processed,
         "is_water_dual": is_water_dual,
-        "lab_name": lab_name,
-        "logo_b64": _get_logo_base64(logo_path),
+        "lab_name": resolved_lab_name,
+        "logo_b64": _get_logo_base64(resolved_logo_path),
         "title": title,
         "filename": f"{batch1.filename} / {batch2.filename}",
         "acquisition_date": batch1.acquisition_date,

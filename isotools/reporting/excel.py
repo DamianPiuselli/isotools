@@ -2,7 +2,8 @@
 Excel reporting module for exporting Batch results and metadata to multi-sheet Excel workbooks.
 """
 
-from typing import Optional
+from dataclasses import asdict, is_dataclass
+from typing import Any, Optional
 
 import pandas as pd
 
@@ -52,36 +53,67 @@ def _build_parameters_dict(batch) -> dict:
         params["Lab Profile"] = batch.profile.name
 
     if blank_applied and batch.blank_info:
+        blank_method = batch.blank_info.get("method", "direct")
+        params["Blank Method"] = blank_method
         params["Blank Mean Area"] = batch.blank_info.get("mean_area", "N/A")
         params["Blank Mean Delta"] = batch.blank_info.get("mean_delta", "N/A")
         params["Blank n"] = batch.blank_info.get("n", "N/A")
+        if blank_method == "indirect_varying_mass":
+            params["Blank Regression Machine Offset"] = batch.blank_info.get("machine_offset", "N/A")
+            params["Blank Regression R2"] = batch.blank_info.get("r_squared", "N/A")
+
+    drift_info = getattr(batch, "drift_info", None)
+    if drift_applied and isinstance(drift_info, dict):
+        drift_method = drift_info.get("method", "linear")
+        params["Drift Method"] = drift_method
+        if drift_method == "quadratic":
+            params["Drift Linear Coeff (c1)"] = drift_info.get("c1", "N/A")
+            params["Drift Quadratic Coeff (c2)"] = drift_info.get("c2", "N/A")
+            params["Drift R2"] = drift_info.get("r_squared", "N/A")
+        elif drift_method == "bracketing":
+            params["Drift Bracketing Blocks"] = len(drift_info.get("block_rows", []))
 
     if elem_applied and getattr(batch, "elemental_info", None):
         params["Elemental Response Factor (k)"] = batch.elemental_info.get("k_factor", "N/A")
         params["Elemental Rel Unc (u_k/k)"] = batch.elemental_info.get("rel_u_k", "N/A")
 
+    if batch.summary is not None and "expanded_uncertainty" in batch.summary.columns:
+        params["Expanded Uncertainty Basis"] = "Welch-Satterthwaite (95% confidence)"
+
     if batch.strategy:
         params["Slope"] = getattr(batch.strategy, "slope", "N/A")
         params["Intercept"] = getattr(batch.strategy, "intercept", "N/A")
         params["R_squared"] = getattr(batch.strategy, "r_squared", "N/A")
+        if hasattr(batch.strategy, "slope_std_err"):
+            params["Slope Std Err"] = getattr(batch.strategy, "slope_std_err", "N/A")
+            params["Intercept Std Err"] = getattr(batch.strategy, "intercept_std_err", "N/A")
         if hasattr(batch.strategy, "residual_std_err"):
             params["Residual Std Err (s_y/x)"] = getattr(batch.strategy, "residual_std_err", "N/A")
+        if hasattr(batch.strategy, "reduced_chi_squared"):
             params["Lack-of-Fit Reduced Chi2"] = getattr(batch.strategy, "reduced_chi_squared", "N/A")
             params["Lack-of-Fit p-value"] = getattr(batch.strategy, "lack_of_fit_pvalue", "N/A")
 
     return params
 
 
-def export_batch_to_excel(batch, filepath: str, round_decimals: Optional[int] = None):
+def export_batch_to_excel(
+    batch,
+    filepath: str,
+    round_decimals: Optional[int] = None,
+    homogeneity_result: Optional[Any] = None,
+    pt_scores: Optional[pd.DataFrame] = None,
+):
     """
-    Exports Results, QAQC, Uncertainty_Budget, Alerts, Replicates, and Parameters
-    tables of a Batch object to a multi-sheet ISO 17025 Excel workbook.
+    Exports Results, QAQC, Uncertainty_Budget, Alerts, Replicates, Parameters,
+    and optional Homogeneity / PT_Scores tables of a Batch object to an ISO 17025 Excel workbook.
 
     Args:
         batch: Processed isotools Batch object.
         filepath: Target file path for the .xlsx file.
         round_decimals: Optional decimal precision for Results and QAQC sheets.
             Defaults to None (full floating-point precision).
+        homogeneity_result: Optional HomogeneityResult dataclass to serialize to a `Homogeneity` sheet.
+        pt_scores: Optional PT scores DataFrame (e.g. from `evaluate_pt_table`) to write to `PT_Scores`.
     """
     if batch.summary is None:
         raise RuntimeError("Run .process() before exporting the report.")
@@ -115,3 +147,16 @@ def export_batch_to_excel(batch, filepath: str, round_decimals: Optional[int] = 
         # 6. Parameters / Metadata Sheet
         params = _build_parameters_dict(batch)
         pd.Series(params).to_frame("Value").to_excel(writer, sheet_name="Parameters")
+
+        # 7. Optional Homogeneity Sheet
+        if homogeneity_result is not None:
+            hom_dict = (
+                asdict(homogeneity_result)
+                if (is_dataclass(homogeneity_result) and not isinstance(homogeneity_result, type))
+                else dict(homogeneity_result)
+            )
+            pd.Series(hom_dict).to_frame("Value").to_excel(writer, sheet_name="Homogeneity")
+
+        # 8. Optional Proficiency Testing Scores Sheet
+        if isinstance(pt_scores, pd.DataFrame) and not pt_scores.empty:
+            pt_scores.to_excel(writer, sheet_name="PT_Scores", index=False)
