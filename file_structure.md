@@ -17,6 +17,7 @@ isotools/
 │   │   ├── PR_1_3_sulfur_d34s.md
 │   │   ├── PR_2_1_pipeline_stages.md
 │   │   ├── PR_2_2_indirect_blank_and_drift.md
+│   │   ├── PR_2_3_weighted_york_and_pit.md
 │   │   └── TEMPLATE.md         # 1-page FIRMS/GUM metrological spec template
 │   ├── calibration_and_uncertainty.md
 │   ├── concepts_and_workflow.md
@@ -74,7 +75,8 @@ isotools/
 │   ├── strategies/             # Mathematical calibration & uncertainty propagation logic
 │   │   ├── __init__.py
 │   │   ├── abstract.py
-│   │   └── normalization.py    # SinglePointOffset, TwoPointLinear, MultiPointLinear
+│   │   ├── normalization.py    # SinglePointOffset, TwoPointLinear, MultiPointLinear
+│   │   └── weighted.py         # WeightedLinear, YorkLinear (errors-in-variables)
 │   └── utils/
 │       ├── __init__.py
 │       ├── readers.py          # Deprecated v0.x shim forwarding IsodatReader
@@ -101,7 +103,8 @@ isotools/
 │   ├── test_standards_expanded.py
 │   ├── test_strategies.py
 │   ├── test_sulfur.py
-│   └── test_uncertainty_budget.py
+│   ├── test_uncertainty_budget.py
+│   └── test_weighted_york_and_pit.py
 ├── AGENTS.md                   # AI Agents architecture & style guide
 ├── BACKLOG.md                  # Project roadmap and completed/pending tasks
 ├── file_structure.md           # Repository directory structure overview

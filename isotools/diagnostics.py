@@ -154,6 +154,61 @@ def detect_precision_alerts(batch, valid: pd.DataFrame) -> List[Dict]:
     return prec_alerts
 
 
+def check_pit_matrix_alerts(batch, valid: pd.DataFrame) -> List[Dict]:
+    """
+    Checks Principle of Identical Treatment (PIT) matrix consistency across calibration
+    anchors and optional sample metadata (`matrix` column).
+    """
+    pit_alerts: List[Dict] = []
+    if not batch.anchors:
+        return pit_alerts
+
+    anchor_matrices = sorted(
+        {
+            str(std.matrix).strip().lower()
+            for std in batch.anchors.values()
+            if getattr(std, "matrix", None) and str(std.matrix).strip()
+        }
+    )
+    if not anchor_matrices:
+        return pit_alerts
+
+    if len(anchor_matrices) >= 2:
+        pit_alerts.append(
+            {
+                "row": -1,
+                "sample_name": "Calibration Anchors",
+                "reason": (
+                    "PIT Advisory: Calibration anchors mix distinct chemical matrices "
+                    f"({', '.join(anchor_matrices)}). Verify Principle of Identical Treatment."
+                ),
+            }
+        )
+
+    matrix_col = next((c for c in valid.columns if str(c).strip().lower() == "matrix"), None)
+    if matrix_col:
+        anchor_set = set(anchor_matrices)
+        for _, row in valid.iterrows():
+            sname = row["sample_name"]
+            if batch.get_canonical_name(sname, batch.anchors) or batch.get_canonical_name(sname, batch.controls):
+                continue
+            raw_mat = row[matrix_col]
+            if pd.notna(raw_mat) and str(raw_mat).strip():
+                mat_norm = str(raw_mat).strip().lower()
+                if mat_norm not in anchor_set:
+                    pit_alerts.append(
+                        {
+                            "row": row.get("row", -1),
+                            "sample_name": sname,
+                            "reason": (
+                                f"PIT Advisory: Sample matrix '{str(raw_mat).strip()}' differs from "
+                                f"calibration anchor matrix ({', '.join(anchor_matrices)})."
+                            ),
+                        }
+                    )
+    return pit_alerts
+
+
 def detect_batch_outliers(batch) -> pd.DataFrame:  # pylint: disable=too-many-locals,too-many-branches
     """
     Runs automatic QA/QC diagnostics on a Batch instance and returns an alerts DataFrame.
@@ -248,6 +303,9 @@ def detect_batch_outliers(batch) -> pd.DataFrame:  # pylint: disable=too-many-lo
                 ),
             }
         )
+
+    # 1c. Principle of Identical Treatment (PIT) Matrix Advisory
+    alerts.extend(check_pit_matrix_alerts(batch, valid))
 
     # 2. Precision Check (Variance) & Small-N Flyer Pinpointing
     alerts.extend(detect_precision_alerts(batch, valid))

@@ -96,7 +96,16 @@ from .standards import (
 
 # 5. Strategies
 # The calibration logic needed for Batch.process()
-from .strategies import CalibrationStrategy, MultiPointLinear, SinglePointOffset, TwoPointLinear
+from .strategies import (
+    CalibrationStrategy,
+    MultiPointLinear,
+    SinglePointOffset,
+    TwoPointLinear,
+    WeightedLinear,
+    YorkFitResult,
+    YorkLinear,
+    fit_york,
+)
 
 
 def __getattr__(name: str) -> Any:
@@ -199,6 +208,10 @@ __all__ = [
     "SinglePointOffset",
     "TwoPointLinear",
     "MultiPointLinear",
+    "WeightedLinear",
+    "YorkLinear",
+    "YorkFitResult",
+    "fit_york",
     "generate_html_report",
     "generate_dual_isotope_html_report",
 ]

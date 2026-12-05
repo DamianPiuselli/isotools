@@ -47,7 +47,7 @@ Roadmap for evolving **isotools** from a single-lab CF-IRMS toolkit (`v0.1.0`) i
   - *Scope:* Spec in `docs/specs/`; implement `IndirectBlankStage` ($\delta_{\text{meas}}$ vs. $1/A$ regression with joint parameter propagation) and bracketing/piecewise + quadratic drift stages; wire into `Batch` and joint Kragten propagation.
   - *Acceptance:* Analytical/published worked examples pass; `tests/golden/` unchanged; `make check` passes.
 
-- [ ] **PR 2.3 — Weighted, York (Errors-in-Variables) Calibration & PIT Check** (`feat/weighted-york-calibration`)
+- [x] **PR 2.3 — Weighted, York (Errors-in-Variables) Calibration & PIT Check** (`feat/weighted-york-calibration`)
   - *Depends on:* PR 2.1 *(can run in parallel with PR 2.2)*
   - *Scope:* Spec in `docs/specs/`; add `WeightedLinear` (WLS) and `YorkLinear` (York 2004 errors-in-variables propagating both anchor SEM and certified $u_{\text{true}}$) under `isotools/strategies/`; add Principle of Identical Treatment (PIT) matrix/chemical-form mismatch diagnostic alert in `isotools/diagnostics.py`.
   - *Acceptance:* Matches published York (2004) reference values; `make check` passes.
