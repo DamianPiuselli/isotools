@@ -18,6 +18,7 @@ from scipy import stats as sp_stats
 from .config import SystemConfig
 from .diagnostics import detect_batch_outliers
 from .elemental import attach_elemental_to_summary, execute_elemental_calibration
+from .metrology import compute_batch_expanded_uncertainty
 from .models import ReferenceMaterial
 from .pipeline import (
     BlankStage,
@@ -166,6 +167,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
         # Processing & diagnostics state
         self.use_method_precision: bool = False
+        self._anchor_counts: Dict[str, int] = {}
         self.summary: Optional[pd.DataFrame] = None
         self.strategy: Optional[CalibrationStrategy] = None
         self._alerts: pd.DataFrame = pd.DataFrame(columns=["row", "sample_name", "reason"])
@@ -1126,6 +1128,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             raise ValueError("No rows matched the provided Anchor Standards.")
 
         anchor_stats = anchor_rows.groupby("canonical_name")["working_value"].agg(["mean", "sem", "count"])
+        self._anchor_counts = {str(k): int(v) for k, v in anchor_stats["count"].items()}
         _, anchor_stats["sem"] = self._compute_measurement_uncertainties(anchor_stats, use_method_precision)
 
         strategy.fit(anchor_stats, self.anchors)
@@ -1153,6 +1156,12 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         # Propagate full uncertainty & variance budget
         self.summary = strategy.propagate(summary_df, self.config.target_column)
 
+        # Compute Welch-Satterthwaite effective degrees of freedom, coverage factor, & expanded U
+        expanded_df = compute_batch_expanded_uncertainty(self)
+        self.summary["eff_dof"] = expanded_df["eff_dof"]
+        self.summary["coverage_factor"] = expanded_df["coverage_factor"]
+        self.summary["expanded_uncertainty"] = expanded_df["expanded_uncertainty"]
+
         # If elemental calibration was configured, attach elemental % columns
         if self.elemental_calibration_applied and self._elemental_params is not None:
             self._execute_elemental_stage(**self._elemental_params)
@@ -1172,10 +1181,11 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
     # --- Reporting ---
 
-    def get_report(self, round_decimals: Optional[int] = 2) -> pd.DataFrame:
+    def get_report(self, round_decimals: Optional[int] = 2, include_expanded: bool = True) -> pd.DataFrame:
         """
         Returns the processed sample results table, optionally rounded to `round_decimals`.
-        Pass `round_decimals=None` to preserve full floating-point precision.
+        Pass `round_decimals=None` to preserve full floating-point precision, and
+        `include_expanded=False` for the legacy v0.1.0 column set.
         """
         if self.summary is None:
             raise RuntimeError("Run .process() before requesting a report.")
@@ -1183,8 +1193,12 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         cols = [
             f"corrected_{self.config.target_column}",
             "combined_uncertainty",
-            "count",
         ]
+        if include_expanded:
+            for exp_col in ("expanded_uncertainty", "coverage_factor", "eff_dof"):
+                if exp_col in self.summary.columns:
+                    cols.append(exp_col)
+        cols.append("count")
         if self.elemental_calibration_applied and self.elemental_info:
             pct_col = self.elemental_info["pct_column"]
             u_pct_col = f"u_{pct_col}"

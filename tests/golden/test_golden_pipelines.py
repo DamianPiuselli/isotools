@@ -54,7 +54,7 @@ def _df_to_records(df: pd.DataFrame) -> Dict[str, Dict[str, Any]]:
 
 def _extract_snapshot(batch: Batch) -> Dict[str, Any]:
     """Extracts full-precision report, budget, QAQC, and parameter metrics from a processed Batch."""
-    report_df = batch.get_report(round_decimals=None)
+    report_df = batch.get_report(round_decimals=None, include_expanded=False)
     budget_cols = [c for c in BUDGET_COLS if c in batch.summary.columns]
     budget_df = batch.summary[budget_cols]
     qaqc_df = batch.get_qaqc(round_decimals=None)

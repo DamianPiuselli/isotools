@@ -18,6 +18,7 @@ isotools/
 │   │   ├── PR_2_1_pipeline_stages.md
 │   │   ├── PR_2_2_indirect_blank_and_drift.md
 │   │   ├── PR_2_3_weighted_york_and_pit.md
+│   │   ├── PR_3_1_expanded_and_mc_uncertainty.md
 │   │   └── TEMPLATE.md         # 1-page FIRMS/GUM metrological spec template
 │   ├── calibration_and_uncertainty.md
 │   ├── concepts_and_workflow.md
@@ -44,6 +45,9 @@ isotools/
 │   ├── config.py               # System configurations (NITROGEN, WATER_H, WATER_O, CARBON_13C, SULFUR_34S)
 │   ├── diagnostics.py          # Automated outlier, area/amplitude, and extrapolation diagnostics
 │   ├── elemental.py            # Elemental composition (%C/%N) calibration stage
+│   ├── metrology/              # FIRMS 3rd Ed. expanded, MC, and top-down metrology helpers
+│   │   ├── __init__.py
+│   │   └── uncertainty.py
 │   ├── models.py               # Data classes (ReferenceMaterial)
 │   ├── pipeline/               # Composable CF-IRMS pre-calibration correction stages
 │   │   ├── __init__.py
@@ -93,6 +97,7 @@ isotools/
 │   ├── test_indirect_blank_and_drift.py
 │   ├── test_linearity.py
 │   ├── test_memory_and_elemental.py
+│   ├── test_metrology_uncertainty.py
 │   ├── test_pipeline.py
 │   ├── test_pluggable_readers.py
 │   ├── test_profiles.py

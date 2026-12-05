@@ -14,6 +14,14 @@ from .core import Batch
 
 # 2. Data Models
 # Necessary for defining new standards or understanding the data structure.
+from .metrology import (
+    TopDownUncertaintyResult,
+    compute_batch_expanded_uncertainty,
+    compute_top_down_uncertainty,
+    coverage_factor,
+    propagate_monte_carlo,
+    welch_satterthwaite,
+)
 from .models import ReferenceMaterial
 from .pipeline import (
     BlankStage,
@@ -137,6 +145,12 @@ __all__ = [
     "make_peak_filter",
     "CorrectionStage",
     "PerturbationParam",
+    "TopDownUncertaintyResult",
+    "welch_satterthwaite",
+    "coverage_factor",
+    "compute_batch_expanded_uncertainty",
+    "propagate_monte_carlo",
+    "compute_top_down_uncertainty",
     "MemoryStage",
     "BlankStage",
     "IndirectBlankStage",

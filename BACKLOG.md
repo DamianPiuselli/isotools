@@ -56,7 +56,7 @@ Roadmap for evolving **isotools** from a single-lab CF-IRMS toolkit (`v0.1.0`) i
 
 ## Step 3: FIRMS 3rd Edition Metrology, Uncertainty & QA/QC Suite
 
-- [ ] **PR 3.1 — Expanded Uncertainty, Monte Carlo & Top-Down Estimators** (`feat/expanded-and-mc-uncertainty`)
+- [x] **PR 3.1 — Expanded Uncertainty, Monte Carlo & Top-Down Estimators** (`feat/expanded-and-mc-uncertainty`)
   - *Depends on:* PR 2.1 *(can run in parallel with PR 3.2 and PR 3.3)*
   - *Scope:* Spec in `docs/specs/`; implement `isotools/metrology/uncertainty.py` with Welch-Satterthwaite effective degrees of freedom ($\nu_{\text{eff}}$), coverage factor ($k$), and `expanded_uncertainty` ($U$) alongside `combined_uncertainty` ($u_c$); GUM-S1 vectorized Monte Carlo engine over `CorrectionStage` + `CalibrationStrategy`; Nordtest top-down uncertainty from `QualityControlLog`.
   - *Acceptance:* Analytical GUM / GUM-S1 reference checks pass; `tests/golden/` core `u_c` unchanged; `make check` passes.
