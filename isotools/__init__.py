@@ -9,7 +9,7 @@ from typing import Any
 # The user's primary starting point.
 # 3. Configurations
 # Pre-defined system setups.
-from .config import CARBON_13C, NITROGEN, WATER_H, WATER_O, SystemConfig
+from .config import CARBON_13C, NITROGEN, WATER_H, WATER_O, SystemConfig, make_peak_filter
 from .core import Batch
 
 # 2. Data Models
@@ -17,6 +17,7 @@ from .core import Batch
 from .models import ReferenceMaterial
 from .profiles import LabProfile, SystemProfileOverride
 from .qaqc_log import QualityControlLog
+from .readers import BaseReader, CsvReader, DataFrameReader, IsodatReader
 
 # 6. Reporting
 from .reporting import generate_dual_isotope_html_report, generate_html_report
@@ -99,8 +100,13 @@ __all__ = [
     "QualityControlLog",
     "LabProfile",
     "SystemProfileOverride",
+    "BaseReader",
+    "IsodatReader",
+    "CsvReader",
+    "DataFrameReader",
     "ReferenceMaterial",
     "SystemConfig",
+    "make_peak_filter",
     "NITROGEN",
     "WATER_H",
     "WATER_O",

@@ -3,23 +3,43 @@ Configuration module for isotope systems and their specific processing rules.
 """
 
 from dataclasses import dataclass, field
-from typing import Callable, Dict
+from typing import Callable, Dict, Optional
 
 import pandas as pd
+
+
+def _identity_filter(df: pd.DataFrame) -> pd.DataFrame:
+    """Default no-op peak filter."""
+    return df
+
+
+def make_peak_filter(peak_nr: Optional[int]) -> Callable[[pd.DataFrame], pd.DataFrame]:
+    """Creates a DataFrame peak-number filter closure (or identity if peak_nr is None)."""
+    if peak_nr is None:
+        return _identity_filter
+
+    def _filter_peaks(df: pd.DataFrame) -> pd.DataFrame:
+        if "peak_nr" in df.columns:
+            return df[df["peak_nr"] == peak_nr].copy()
+        return df
+
+    return _filter_peaks
 
 
 @dataclass
 class SystemConfig:
     """
     Configuration for a specific isotope system (e.g., N2, CO2).
-    Defines how to interpret the raw Isodat file columns and rows.
+    Defines how to interpret the raw spectrometer columns and rows.
     """
 
     name: str
     target_column: str
     column_mapping: Dict[str, str]
     # A function that takes the raw DF and returns the filtered DF (e.g. keeping specific peaks)
-    filter_func: Callable[[pd.DataFrame], pd.DataFrame] = field(default=lambda df: df)
+    filter_func: Callable[[pd.DataFrame], pd.DataFrame] = field(default=_identity_filter)
+    # Optional sample peak number (binds make_peak_filter when filter_func is left at default)
+    sample_peak_nr: Optional[int] = None
     # Optional method repeatability (1-sigma instrument precision)
     method_precision: float = 0.0
     # Expected environmental range (min, max)
@@ -31,34 +51,9 @@ class SystemConfig:
     # Chemical symbol of the element (e.g., "H", "O", "C", "N")
     element_symbol: str = ""
 
-
-# --- Logic Helpers ---
-def _filter_n2_peaks(df: pd.DataFrame) -> pd.DataFrame:
-    """Standard N2 logic: Keep Peak 2 (Sample Gas)."""
-    if "peak_nr" in df.columns:
-        return df[df["peak_nr"] == 2].copy()
-    return df
-
-
-def _filter_water_h_peaks(df: pd.DataFrame) -> pd.DataFrame:
-    """Water 2H logic: Keep Peak 3."""
-    if "peak_nr" in df.columns:
-        return df[df["peak_nr"] == 3].copy()
-    return df
-
-
-def _filter_water_o_peaks(df: pd.DataFrame) -> pd.DataFrame:
-    """Water 18O logic: Keep Peak 4."""
-    if "peak_nr" in df.columns:
-        return df[df["peak_nr"] == 4].copy()
-    return df
-
-
-def _filter_carbon_peaks(df: pd.DataFrame) -> pd.DataFrame:
-    """Carbon (13C) EA-IRMS logic: Keep Peak 3 (Sample Gas)."""
-    if "peak_nr" in df.columns:
-        return df[df["peak_nr"] == 3].copy()
-    return df
+    def __post_init__(self) -> None:
+        if self.sample_peak_nr is not None and self.filter_func is _identity_filter:
+            self.filter_func = make_peak_filter(self.sample_peak_nr)
 
 
 # --- Configurations ---
@@ -124,7 +119,7 @@ NITROGEN = SystemConfig(
     name="Nitrogen (N2)",
     target_column="d15n",
     column_mapping=NITROGEN_MAPPING,
-    filter_func=_filter_n2_peaks,
+    sample_peak_nr=2,
     method_precision=0.15,
     amplitude_column="amp_28",
     absolute_range=(-20.0, 50.0),
@@ -137,7 +132,7 @@ WATER_H = SystemConfig(
     name="Water (2H)",
     target_column="d2h",
     column_mapping=WATER_H_MAPPING,
-    filter_func=_filter_water_h_peaks,
+    sample_peak_nr=3,
     method_precision=1.4,
     amplitude_column="amp_2",
     absolute_range=(-400.0, 50.0),  # Maximum expected range in natural water samples
@@ -149,7 +144,7 @@ WATER_O = SystemConfig(
     name="Water (18O)",
     target_column="d18o",
     column_mapping=WATER_O_MAPPING,
-    filter_func=_filter_water_o_peaks,
+    sample_peak_nr=4,
     method_precision=0.24,
     amplitude_column="amp_28",
     absolute_range=(-60.0, 20.0),
@@ -161,7 +156,7 @@ CARBON_13C = SystemConfig(
     name="Carbon (13C)",
     target_column="d13c",
     column_mapping=CARBON_13C_MAPPING,
-    filter_func=_filter_carbon_peaks,
+    sample_peak_nr=3,
     method_precision=0.15,
     amplitude_column="amp_44",
     absolute_range=(-100.0, 50.0),

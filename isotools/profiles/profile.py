@@ -5,28 +5,15 @@ TOML-based laboratory profile loader and SystemConfig override helpers.
 import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
-import pandas as pd
-
-from ..config import SystemConfig
+from ..config import SystemConfig, make_peak_filter
 from ..models import ReferenceMaterial
 
 if sys.version_info >= (3, 11):
     import tomllib
 else:
     import tomli as tomllib
-
-
-def _make_peak_filter(peak_nr: int) -> Callable[[pd.DataFrame], pd.DataFrame]:
-    """Creates a DataFrame peak-number filter closure for Isodat sequences."""
-
-    def _filter_peaks(df: pd.DataFrame) -> pd.DataFrame:
-        if "peak_nr" in df.columns:
-            return df[df["peak_nr"] == peak_nr].copy()
-        return df
-
-    return _filter_peaks
 
 
 @dataclass
@@ -206,7 +193,8 @@ class LabProfile:
         if override.amplitude_column is not None:
             updates["amplitude_column"] = override.amplitude_column
         if override.sample_peak_nr is not None:
-            updates["filter_func"] = _make_peak_filter(override.sample_peak_nr)
+            updates["sample_peak_nr"] = override.sample_peak_nr
+            updates["filter_func"] = make_peak_filter(override.sample_peak_nr)
 
         return replace(config, **updates)
 

@@ -13,6 +13,7 @@ isotools/
 ├── docs/                       # Conceptual, mathematical & spec documentation
 │   ├── specs/
 │   │   ├── PR_1_1_standards_and_lab_profiles.md
+│   │   ├── PR_1_2_pluggable_readers.md
 │   │   └── TEMPLATE.md         # 1-page FIRMS/GUM metrological spec template
 │   ├── calibration_and_uncertainty.md
 │   ├── concepts_and_workflow.md
@@ -45,6 +46,12 @@ isotools/
 │   │   ├── __init__.py
 │   │   └── profile.py
 │   ├── qaqc_log.py             # Long-term QA/QC CSV logger & Shewhart control charts
+│   ├── readers/                # Pluggable sequence readers (Isodat Excel, CSV/TSV, DataFrame)
+│   │   ├── __init__.py
+│   │   ├── base.py
+│   │   ├── csv_reader.py
+│   │   ├── dataframe.py
+│   │   └── isodat.py
 │   ├── standards.py            # Registry of certified international RMs & v0.x shims
 │   ├── reporting/              # Export and visualization modules
 │   │   ├── __init__.py
@@ -60,7 +67,7 @@ isotools/
 │   │   └── normalization.py    # SinglePointOffset, TwoPointLinear, MultiPointLinear
 │   └── utils/
 │       ├── __init__.py
-│       ├── readers.py          # Isodat Excel file parsing & validation
+│       ├── readers.py          # Deprecated v0.x shim forwarding IsodatReader
 │       └── kragten.py          # Numerical Kragten uncertainty propagation & variance budgets
 ├── tests/                      # Unit, golden & integration test suite
 │   ├── __init__.py
@@ -73,6 +80,7 @@ isotools/
 │   ├── test_drift.py
 │   ├── test_linearity.py
 │   ├── test_memory_and_elemental.py
+│   ├── test_pluggable_readers.py
 │   ├── test_profiles.py
 │   ├── test_qaqc_and_log.py
 │   ├── test_readers.py

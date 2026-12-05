@@ -23,7 +23,7 @@ Roadmap for evolving **isotools** from a single-lab CF-IRMS toolkit (`v0.1.0`) i
   - *Scope:* Extend `ReferenceMaterial` (`category`, `matrix`, `scale`, `citation`, `lot`); restrict core `DEFAULT_STANDARDS` to certified international RMs; implement `isotools/profiles.py` (TOML `LabProfile` loader for working standards, method precisions, peak filters, blank identifier, lab branding); move LIH defaults into `examples/profiles/lih_profile.toml` with `DeprecationWarning` shims through `v0.x`.
   - *Acceptance:* Golden suite passes; existing LIH calls emit `DeprecationWarning` and still pass; `make check` passes.
 
-- [ ] **PR 1.2 — Pluggable Readers & Configurable Peak Filtering** (`feat/pluggable-readers`)
+- [x] **PR 1.2 — Pluggable Readers & Configurable Peak Filtering** (`feat/pluggable-readers`)
   - *Depends on:* PR 1.1
   - *Scope:* Define `BaseReader` protocol in `isotools/readers/`; move `IsodatReader` to `isotools/readers/isodat.py` (with deprecated shim at `isotools/utils/readers.py`); add `CsvReader` and `Batch.from_dataframe()`; allow `Batch(..., reader=...)` auto-detection; make peak filtering configurable via `SystemConfig` / `LabProfile`.
   - *Acceptance:* Golden suite passes untouched; CSV, DataFrame, and Isodat Excel inputs produce identical canonical `Batch.replicates`; `make check` passes.

@@ -4,6 +4,7 @@ Core processing logic for IRMS data batches.
 
 # pylint: disable=too-many-lines
 import datetime
+import inspect
 import os
 import re
 import warnings
@@ -20,12 +21,12 @@ from .elemental import attach_elemental_to_summary, execute_elemental_calibratio
 from .models import ReferenceMaterial
 from .plotting import plot_batch_calibration, plot_batch_drift
 from .profiles import LabProfile
+from .readers import BaseReader, CsvReader, DataFrameReader, IsodatReader
 from .reporting.excel import export_batch_to_excel
 from .reporting.html import generate_html_report
 from .standards import get_standard
 from .strategies.abstract import CalibrationStrategy
 from .utils.kragten import propagate_kragten
-from .utils.readers import IsodatReader
 
 
 class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-methods
@@ -46,18 +47,22 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         sheet_name: int | str = 0,
         custom_standards: Optional[List[ReferenceMaterial]] = None,
         profile: Optional[LabProfile] = None,
+        reader: Optional[BaseReader | type[BaseReader]] = None,
+        *,
+        _dataframe: Optional[pd.DataFrame] = None,
     ):
         """
-        Initializes a new Batch from an Isodat file.
+        Initializes a new Batch from an IRMS sequence file or custom reader.
 
         Args:
-            filepath: Path to the .xls or .xlsx Isodat file.
+            filepath: Path to the .xls, .xlsx, .csv, or .tsv sequence file.
             config: SystemConfig defining the isotope system.
             sheet_name: Name or index of the Excel sheet to read.
             custom_standards: Optional batch-local ReferenceMaterial list checked
                 before the global standards registry without mutating globals.
             profile: Optional LabProfile providing laboratory-specific working
                 standards, system overrides, blank identifiers, and report branding.
+            reader: Optional BaseReader instance or subclass overriding auto-detection.
         """
         self.profile: Optional[LabProfile] = profile
         if profile is not None:
@@ -70,8 +75,33 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         )
 
         # 1. Load the Raw Data (Replicates Table)
-        reader = IsodatReader(config)
-        self.replicates = reader.read(filepath, sheet_name=sheet_name)
+        if reader is not None:
+            active_reader: BaseReader = (
+                reader(config) if isinstance(reader, type) and issubclass(reader, BaseReader) else reader
+            )
+        elif _dataframe is not None:
+            active_reader = DataFrameReader(config)
+        elif str(filepath).lower().endswith((".csv", ".tsv", ".txt")):
+            active_reader = CsvReader(config)
+        else:
+            active_reader = IsodatReader(config)
+
+        if _dataframe is not None:
+            if reader is not None:
+                self.replicates = active_reader.read(_dataframe)
+            else:
+                self.replicates = active_reader.read(_dataframe, source_label=filepath)
+        elif isinstance(active_reader, CsvReader):
+            self.replicates = active_reader.read(filepath)
+        elif reader is None:
+            self.replicates = active_reader.read(filepath, sheet_name=sheet_name)
+        else:
+            sig = inspect.signature(active_reader.read)
+            if "sheet_name" in sig.parameters:
+                self.replicates = active_reader.read(filepath, sheet_name=sheet_name)
+            else:
+                self.replicates = active_reader.read(filepath)
+
         self.replicates["excluded"] = False
 
         # Initialize working_value as a copy of the raw target
@@ -145,6 +175,24 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                 "Check the .alerts property for details.",
                 stacklevel=2,
             )
+
+    @classmethod
+    def from_dataframe(
+        cls,
+        df: pd.DataFrame,
+        config: SystemConfig,
+        custom_standards: Optional[List[ReferenceMaterial]] = None,
+        profile: Optional[LabProfile] = None,
+        source_name: str = "<DataFrame>",
+    ) -> "Batch":
+        """Initializes a Batch directly from an in-memory pandas DataFrame."""
+        return cls(
+            filepath=source_name,
+            config=config,
+            custom_standards=custom_standards,
+            profile=profile,
+            _dataframe=df,
+        )
 
     @property
     def filename(self) -> str:

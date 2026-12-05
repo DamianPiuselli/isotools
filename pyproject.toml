@@ -39,7 +39,7 @@ dev = [
 ]
 
 [tool.setuptools]
-packages = ["isotools", "isotools.profiles", "isotools.reporting", "isotools.strategies", "isotools.utils"]
+packages = ["isotools", "isotools.profiles", "isotools.readers", "isotools.reporting", "isotools.strategies", "isotools.utils"]
 package-data = { "isotools.reporting" = ["templates/*.html"] }
 
 [tool.ruff]
