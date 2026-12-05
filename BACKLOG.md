@@ -42,7 +42,7 @@ Roadmap for evolving **isotools** from a single-lab CF-IRMS toolkit (`v0.1.0`) i
   - *Scope:* Spec in `docs/specs/`; define `CorrectionStage` protocol (`fit`, `apply`, `export_params`, `apply_with_params`) under `isotools/pipeline/`; extract `MemoryStage`, `BlankStage`, `LinearityStage`, and `DriftStage` from `isotools/core.py`; remove `isotools.core` `mypy` override once clean.
   - *Acceptance:* All `tests/golden/` outputs match within `1e-12`; `Batch` delegates cleanly while preserving v0.x public methods; `make check` passes.
 
-- [ ] **PR 2.2 — Indirect (Varying-Mass) Blank & Bracketing / Quadratic Drift** (`feat/indirect-blank-and-drift`)
+- [x] **PR 2.2 — Indirect (Varying-Mass) Blank & Bracketing / Quadratic Drift** (`feat/indirect-blank-and-drift`)
   - *Depends on:* PR 2.1 *(can run in parallel with PR 2.3)*
   - *Scope:* Spec in `docs/specs/`; implement `IndirectBlankStage` ($\delta_{\text{meas}}$ vs. $1/A$ regression with joint parameter propagation) and bracketing/piecewise + quadratic drift stages; wire into `Batch` and joint Kragten propagation.
   - *Acceptance:* Analytical/published worked examples pass; `tests/golden/` unchanged; `make check` passes.

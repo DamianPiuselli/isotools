@@ -1,13 +1,14 @@
 """
-Stage 1: Mass-balance blank correction for CF-IRMS sequences.
+Stage 1: Direct and indirect (varying-mass) blank corrections for CF-IRMS sequences.
 """
 
 import warnings
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
 
+from ..models import ReferenceMaterial
 from ..utils.kragten import propagate_kragten
 from .base import CorrectionStage, PerturbationParam
 
@@ -188,3 +189,109 @@ class BlankStage(CorrectionStage):
         super().clear_batch_state(batch)
         batch.blank_correction_applied = False
         batch.blank_info = None
+
+
+class IndirectBlankStage(BlankStage):
+    """
+    Indirect (varying-mass) blank estimation and subtraction stage (Ohlsson & Wallmark, 1999;
+    FIRMS GPG 3rd Ed.) using reference material replicates of varying peak area:
+
+        delta_meas - T_i = c + theta_1 / A_i + theta_2 * (-T_i / A_i)
+
+    where theta_2 = A_blk and delta_blk = theta_1 / theta_2 + c.
+    """
+
+    def __init__(
+        self,
+        standards: Sequence[Union[str, ReferenceMaterial]],
+        area_column: Optional[str] = None,
+    ) -> None:
+        if not standards:
+            raise ValueError("IndirectBlankStage requires at least one reference standard.")
+        super().__init__(blank_identifier="Indirect (Varying-Mass)", area_column=area_column)
+        self.standards = list(standards)
+        self.resolved_standard_names: List[str] = []
+        self.machine_offset: float = 0.0
+        self.r_squared: float = 0.0
+
+    def is_blank_mask(self, df: pd.DataFrame) -> pd.Series:
+        """Indirect blank estimation has no empty-capsule rows to exclude from summaries."""
+        return pd.Series(False, index=df.index)
+
+    def fit(self, batch: Any) -> "IndirectBlankStage":
+        refs = batch._resolve_standards(self.standards)
+        self.resolved_standard_names = list(refs.keys())
+
+        area_col = (
+            self.area_column if self.area_column is not None else batch.find_preferred_area_column(batch.replicates)
+        )
+        if not area_col or area_col not in batch.replicates.columns:
+            raise KeyError("Could not auto-detect a valid 'area' column for indirect blank estimation.")
+
+        valid = batch.replicates[~batch.replicates["excluded"]].copy()
+        valid["_std_can"] = valid["sample_name"].apply(lambda s: batch.get_canonical_name(s, refs))
+        std_rows = valid[valid["_std_can"].notna()].dropna(subset=[area_col, "working_value"]).copy()
+        std_rows = std_rows[std_rows[area_col] > 0].copy()
+
+        if len(std_rows) < 4:
+            raise ValueError(
+                f"IndirectBlankStage requires at least 4 valid standard replicates with positive peak area (found {len(std_rows)})."
+            )
+
+        t_vals = np.array([refs[c].d_true for c in std_rows["_std_can"]], dtype=float)
+        if len(set(t_vals.tolist())) < 2:
+            raise ValueError("IndirectBlankStage requires at least 2 standards with distinct certified d_true values.")
+
+        a_vals = std_rows[area_col].to_numpy(dtype=float)
+        d_vals = std_rows["working_value"].to_numpy(dtype=float)
+
+        y_vec = d_vals - t_vals
+        x_mat = np.column_stack([np.ones_like(a_vals), 1.0 / a_vals, -t_vals / a_vals])
+
+        rank = int(np.linalg.matrix_rank(x_mat))
+        if rank < 3:
+            raise ValueError("IndirectBlankStage design matrix is rank-deficient; vary peak areas across standards.")
+
+        theta, _, _, _ = np.linalg.lstsq(x_mat, y_vec, rcond=None)
+        c_hat, theta1, theta2 = float(theta[0]), float(theta[1]), float(theta[2])
+        if theta2 <= 0.0:
+            raise ValueError(f"Estimated indirect blank peak area must be positive (got A_blk={theta2:.4f}).")
+
+        residuals = y_vec - (x_mat @ theta)
+        rss = float(np.sum(residuals**2))
+        dof = len(y_vec) - 3
+        s2 = rss / dof if dof > 0 else 0.0
+
+        xtx = x_mat.T @ x_mat
+        try:
+            cov = s2 * np.linalg.inv(xtx)
+        except np.linalg.LinAlgError:
+            cov = s2 * np.linalg.pinv(xtx)
+
+        d_blk_hat = (theta1 / theta2) + c_hat
+        grad = np.array([1.0, 1.0 / theta2, -theta1 / (theta2**2)], dtype=float)
+        var_a_blk = max(float(cov[2, 2]), 0.0)
+        var_d_blk = max(float(grad @ cov @ grad), 0.0)
+
+        ss_tot = float(np.sum((y_vec - np.mean(y_vec)) ** 2))
+        r2 = 1.0 - (rss / ss_tot) if ss_tot > 0 else 1.0
+
+        self.resolved_area_column = area_col
+        self.mean_area = theta2
+        self.std_area = float(np.sqrt(var_a_blk))
+        self.sem_area = float(np.sqrt(var_a_blk))
+        self.mean_delta = float(d_blk_hat)
+        self.std_delta = float(np.sqrt(var_d_blk))
+        self.sem_delta = float(np.sqrt(var_d_blk))
+        self.n_blanks = len(std_rows)
+        self.machine_offset = c_hat
+        self.r_squared = float(r2)
+        return self
+
+    def export_params(self) -> Dict[str, Any]:
+        params = super().export_params()
+        params["method"] = "indirect_varying_mass"
+        params["standards"] = list(self.resolved_standard_names)
+        params["machine_offset"] = self.machine_offset
+        params["r_squared"] = self.r_squared
+        return params

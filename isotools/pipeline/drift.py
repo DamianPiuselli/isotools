@@ -1,11 +1,12 @@
 """
-Stage 3: Temporal sequence drift correction for CF-IRMS sequences.
+Stage 3: Temporal sequence drift correction models (linear, bracketing, quadratic) for CF-IRMS sequences.
 """
 
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
+from scipy import stats as sp_stats
 
 from .base import CorrectionStage, PerturbationParam
 
@@ -113,3 +114,263 @@ class DriftStage(CorrectionStage):
         batch.drift_p_value = None
         batch.drift_r2 = None
         batch.drift_info = None
+
+
+def _resolve_monitor_rows(batch: Any, monitor_name: str, target_col: str) -> Tuple[str, pd.DataFrame, pd.DataFrame]:
+    """Resolves canonical monitor name and returns (canonical_name, valid_sorted_df, monitor_df)."""
+    valid = batch.replicates[~batch.replicates["excluded"]].sort_values("row").copy()
+    canonical = batch.get_canonical_name(monitor_name, batch.drift_monitors) or monitor_name
+    if batch.drift_monitors and canonical in batch.drift_monitors:
+        mon_obj = batch.drift_monitors[canonical]
+        is_mon = valid["sample_name"].apply(mon_obj.matches)
+    else:
+        is_mon = valid["sample_name"].astype(str).str.strip().str.lower() == canonical.strip().lower()
+
+    valid["_is_monitor"] = is_mon
+    mon_df = valid[valid["_is_monitor"]].dropna(subset=["row", target_col]).copy()
+    if mon_df.empty:
+        raise ValueError(f"Monitor standard '{monitor_name}' not found or has no valid measurements for drift.")
+    return canonical, valid, mon_df
+
+
+class BracketingDriftStage(CorrectionStage):
+    """
+    Piecewise-linear bracketing drift correction interpolating between contiguous
+    monitor blocks spaced across the analytical sequence.
+    """
+
+    name: str = "drift"
+    order: int = 40
+    output_columns: Tuple[str, ...] = ("pre_drift_working_value", "d_drift_corrected")
+
+    def __init__(self, monitor_name: str) -> None:
+        self.monitor_name = monitor_name
+        self.resolved_monitor: Optional[str] = None
+        self.block_rows: np.ndarray = np.array([], dtype=float)
+        self.block_means: np.ndarray = np.array([], dtype=float)
+        self.block_sems: np.ndarray = np.array([], dtype=float)
+
+    def fit(self, batch: Any) -> "BracketingDriftStage":
+        batch.replicates["pre_drift_working_value"] = batch.replicates["working_value"].copy()
+        canonical, valid, _ = _resolve_monitor_rows(batch, self.monitor_name, "pre_drift_working_value")
+
+        is_mon = valid["_is_monitor"]
+        prev_is_mon = is_mon.shift(fill_value=False)
+        row_diff = valid["row"].diff().fillna(1.0)
+        new_block = is_mon & ((~prev_is_mon) | (row_diff > 1.5))
+        valid["_blk_id"] = new_block.cumsum()
+
+        mon_blocks = valid[is_mon].dropna(subset=["row", "pre_drift_working_value"])
+        rows_list: List[float] = []
+        means_list: List[float] = []
+        sems_list: List[float] = []
+
+        prec = float(batch.config.method_precision) if batch.config.method_precision > 0 else 0.0
+        for _, grp in mon_blocks.groupby("_blk_id", sort=True):
+            n_k = len(grp)
+            rows_list.append(float(grp["row"].mean()))
+            means_list.append(float(grp["pre_drift_working_value"].mean()))
+            if n_k > 1:
+                sem = float(grp["pre_drift_working_value"].std(ddof=1) / np.sqrt(n_k))
+                if prec > 0:
+                    sem = max(sem, prec / float(np.sqrt(n_k)))
+            else:
+                sem = prec
+            sems_list.append(sem)
+
+        if len(rows_list) < 2:
+            raise ValueError(
+                f"BracketingDriftStage requires at least 2 contiguous monitor blocks for '{self.monitor_name}'."
+            )
+        if np.any(np.diff(rows_list) <= 0):
+            raise ValueError("Monitor block mean rows must be strictly increasing for bracketing interpolation.")
+
+        self.resolved_monitor = canonical
+        self.block_rows = np.array(rows_list, dtype=float)
+        self.block_means = np.array(means_list, dtype=float)
+        self.block_sems = np.array(sems_list, dtype=float)
+        return self
+
+    def apply(self, batch: Any) -> None:
+        row_vals = batch.replicates["row"].to_numpy(dtype=float)
+        drift_offset = np.interp(row_vals, self.block_rows, self.block_means) - self.block_means[0]
+        d_drift = batch.replicates["pre_drift_working_value"] - drift_offset
+        batch.replicates["d_drift_corrected"] = d_drift
+        batch.replicates["working_value"] = d_drift
+
+    def export_params(self) -> Dict[str, Any]:
+        return {
+            "method": "bracketing",
+            "monitor": self.resolved_monitor,
+            "n_blocks": len(self.block_rows),
+            "block_rows": self.block_rows.tolist(),
+            "block_means": self.block_means.tolist(),
+        }
+
+    def get_perturbation_params(self, summary_data: pd.DataFrame) -> List[PerturbationParam]:
+        if "row" not in summary_data.columns:
+            return []
+        params: List[PerturbationParam] = []
+        for idx, (val, unc) in enumerate(zip(self.block_means, self.block_sems, strict=True)):
+            if unc > 0:
+                params.append(
+                    PerturbationParam(
+                        name=f"drift_block_{idx}",
+                        category="drift",
+                        value=float(val),
+                        uncertainty=float(unc),
+                    )
+                )
+        return params
+
+    def apply_with_params(self, values: np.ndarray, summary_data: pd.DataFrame, params: Dict[str, float]) -> np.ndarray:
+        if "row" not in summary_data.columns:
+            return values
+        means_arr = np.array(
+            [params.get(f"drift_block_{idx}", self.block_means[idx]) for idx in range(len(self.block_means))],
+            dtype=float,
+        )
+        row_arr = summary_data["row"].to_numpy(dtype=float)
+        offset = np.interp(row_arr, self.block_rows, means_arr) - means_arr[0]
+        return values - offset
+
+    def sync_batch_state(self, batch: Any) -> None:
+        batch.drift_correction_applied = True
+        batch.drift_monitor_used = self.resolved_monitor
+        batch.drift_slope = None
+        batch.drift_std_err = None
+        batch.drift_ci95 = None
+        batch.drift_p_value = None
+        batch.drift_r2 = None
+        batch.drift_info = self.export_params()
+
+    @classmethod
+    def clear_batch_state(cls, batch: Any) -> None:
+        DriftStage.clear_batch_state(batch)
+
+
+class QuadraticDriftStage(CorrectionStage):
+    """
+    Quadratic polynomial drift correction centered at monitor mean row r_ref:
+        y(r) = c0 + c1*(r - r_ref) + c2*(r - r_ref)^2
+        d_corr = d_pre - [c1*(r - r_ref) + c2*(r - r_ref)^2]
+    """
+
+    name: str = "drift"
+    order: int = 40
+    output_columns: Tuple[str, ...] = ("pre_drift_working_value", "d_drift_corrected")
+
+    def __init__(self, monitor_name: str) -> None:
+        self.monitor_name = monitor_name
+        self.resolved_monitor: Optional[str] = None
+        self.r_ref: float = 0.0
+        self.c0: float = 0.0
+        self.c1: float = 0.0
+        self.c2: float = 0.0
+        self.se_c1: float = 0.0
+        self.se_c2: float = 0.0
+        self.ci95_c1: float = 0.0
+        self.r_squared: float = 0.0
+
+    def fit(self, batch: Any) -> "QuadraticDriftStage":
+        batch.replicates["pre_drift_working_value"] = batch.replicates["working_value"].copy()
+        canonical, _, mon_df = _resolve_monitor_rows(batch, self.monitor_name, "pre_drift_working_value")
+
+        if len(mon_df) < 4:
+            raise ValueError(
+                f"QuadraticDriftStage requires at least 4 valid monitor replicates for '{self.monitor_name}'."
+            )
+        r_vals = mon_df["row"].to_numpy(dtype=float)
+        if len(set(r_vals.tolist())) < 3:
+            raise ValueError("QuadraticDriftStage requires at least 3 distinct monitor row positions.")
+
+        y_vals = mon_df["pre_drift_working_value"].to_numpy(dtype=float)
+        r_ref = float(np.mean(r_vals))
+        dr = r_vals - r_ref
+        x_mat = np.column_stack([np.ones_like(dr), dr, dr**2])
+
+        coeffs, _, _, _ = np.linalg.lstsq(x_mat, y_vals, rcond=None)
+        residuals = y_vals - (x_mat @ coeffs)
+        rss = float(np.sum(residuals**2))
+        dof = len(y_vals) - 3
+        s2 = rss / dof if dof > 0 else 0.0
+        try:
+            cov = s2 * np.linalg.inv(x_mat.T @ x_mat)
+        except np.linalg.LinAlgError:
+            cov = s2 * np.linalg.pinv(x_mat.T @ x_mat)
+
+        se_c1 = float(np.sqrt(max(float(cov[1, 1]), 0.0)))
+        se_c2 = float(np.sqrt(max(float(cov[2, 2]), 0.0)))
+        t_crit = float(sp_stats.t.ppf(0.975, dof)) if dof > 0 else 1.96
+        ss_tot = float(np.sum((y_vals - np.mean(y_vals)) ** 2))
+        r2 = 1.0 - (rss / ss_tot) if ss_tot > 0 else 1.0
+
+        self.resolved_monitor = canonical
+        self.r_ref = r_ref
+        self.c0 = float(coeffs[0])
+        self.c1 = float(coeffs[1])
+        self.c2 = float(coeffs[2])
+        self.se_c1 = se_c1
+        self.se_c2 = se_c2
+        self.ci95_c1 = float(t_crit * se_c1)
+        self.r_squared = float(r2)
+        return self
+
+    def apply(self, batch: Any) -> None:
+        dr = batch.replicates["row"] - self.r_ref
+        d_drift = batch.replicates["pre_drift_working_value"] - (self.c1 * dr + self.c2 * (dr**2))
+        batch.replicates["d_drift_corrected"] = d_drift
+        batch.replicates["working_value"] = d_drift
+
+    def export_params(self) -> Dict[str, Any]:
+        return {
+            "method": "quadratic",
+            "monitor": self.resolved_monitor,
+            "slope": self.c1,
+            "c1": self.c1,
+            "c2": self.c2,
+            "r_ref": self.r_ref,
+            "se_c1": self.se_c1,
+            "se_c2": self.se_c2,
+            "r_squared": self.r_squared,
+        }
+
+    def get_perturbation_params(self, summary_data: pd.DataFrame) -> List[PerturbationParam]:
+        if "row" not in summary_data.columns:
+            return []
+        params: List[PerturbationParam] = []
+        if self.se_c1 > 0:
+            params.append(PerturbationParam(name="drift_c1", category="drift", value=self.c1, uncertainty=self.se_c1))
+        if self.se_c2 > 0:
+            params.append(PerturbationParam(name="drift_c2", category="drift", value=self.c2, uncertainty=self.se_c2))
+        return params
+
+    def apply_with_params(self, values: np.ndarray, summary_data: pd.DataFrame, params: Dict[str, float]) -> np.ndarray:
+        if "row" not in summary_data.columns:
+            return values
+        c1 = params.get("drift_c1", self.c1)
+        c2 = params.get("drift_c2", self.c2)
+        dr = summary_data["row"].to_numpy(dtype=float) - self.r_ref
+        return values - (c1 * dr + c2 * (dr**2))
+
+    def compute_legacy_uncertainty(
+        self, group_df: pd.DataFrame, pre_stage_col: str, anchor_rows: pd.DataFrame
+    ) -> float:
+        if "row" not in group_df.columns:
+            return 0.0
+        dr = float(group_df["row"].mean()) - self.r_ref
+        return float(np.sqrt((dr * self.se_c1) ** 2 + ((dr**2) * self.se_c2) ** 2))
+
+    def sync_batch_state(self, batch: Any) -> None:
+        batch.drift_correction_applied = True
+        batch.drift_monitor_used = self.resolved_monitor
+        batch.drift_slope = self.c1
+        batch.drift_std_err = self.se_c1
+        batch.drift_ci95 = self.ci95_c1
+        batch.drift_p_value = None
+        batch.drift_r2 = self.r_squared
+        batch.drift_info = self.export_params()
+
+    @classmethod
+    def clear_batch_state(cls, batch: Any) -> None:
+        DriftStage.clear_batch_state(batch)

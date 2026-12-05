@@ -16,6 +16,7 @@ isotools/
 │   │   ├── PR_1_2_pluggable_readers.md
 │   │   ├── PR_1_3_sulfur_d34s.md
 │   │   ├── PR_2_1_pipeline_stages.md
+│   │   ├── PR_2_2_indirect_blank_and_drift.md
 │   │   └── TEMPLATE.md         # 1-page FIRMS/GUM metrological spec template
 │   ├── calibration_and_uncertainty.md
 │   ├── concepts_and_workflow.md
@@ -87,6 +88,7 @@ isotools/
 │   ├── test_carbon.py
 │   ├── test_core.py
 │   ├── test_drift.py
+│   ├── test_indirect_blank_and_drift.py
 │   ├── test_linearity.py
 │   ├── test_memory_and_elemental.py
 │   ├── test_pipeline.py

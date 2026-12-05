@@ -9,7 +9,7 @@ import os
 import re
 import warnings
 from datetime import datetime as dt
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
 import pandas as pd
@@ -21,11 +21,14 @@ from .elemental import attach_elemental_to_summary, execute_elemental_calibratio
 from .models import ReferenceMaterial
 from .pipeline import (
     BlankStage,
+    BracketingDriftStage,
     CorrectionStage,
     DriftStage,
+    IndirectBlankStage,
     LinearityStage,
     MemoryStage,
     PerturbationParam,
+    QuadraticDriftStage,
 )
 from .plotting import plot_batch_calibration, plot_batch_drift
 from .profiles import LabProfile
@@ -540,6 +543,22 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
         self.add_stage(BlankStage(blank_identifier=resolved_blank_id, area_column=area_column))
 
+    def apply_indirect_blank_correction(
+        self,
+        standards: Sequence[str | ReferenceMaterial],
+        area_column: Optional[str] = None,
+    ) -> None:
+        """
+        Estimates and subtracts the analytical blank via varying-mass reference material
+        measurements (Stage 1 of CF-IRMS pipeline, Ohlsson & Wallmark 1999).
+
+        Args:
+            standards: Sequence of >= 2 reference material names or ReferenceMaterial objects
+                analyzed across varying peak areas.
+            area_column: Specific area column to use. If None, auto-detected.
+        """
+        self.add_stage(IndirectBlankStage(standards=standards, area_column=area_column))
+
     # --- Stage 2: Linearity Analysis & Correction ---
 
     def detect_area_column(self, area_column: Optional[str] = None) -> str:
@@ -770,15 +789,26 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         """Plots target column vs row for all drift monitors with trendlines."""
         return plot_batch_drift(self, ax=ax, use_working=use_working)
 
-    def apply_drift_correction(self, monitor_name: str) -> None:
+    def apply_drift_correction(self, monitor_name: str, method: str = "linear") -> None:
         """
-        Applies a linear drift correction to the working data based on the specified
+        Applies temporal drift correction to working values based on the specified
         monitor standard (Stage 3 of CF-IRMS pipeline).
 
         Args:
             monitor_name: Name or alias of the drift monitor standard.
+            method: Drift model: "linear" (default), "bracketing", or "quadratic".
         """
-        self.add_stage(DriftStage(monitor_name=monitor_name))
+        norm_method = method.strip().lower()
+        if norm_method == "linear":
+            self.add_stage(DriftStage(monitor_name=monitor_name))
+        elif norm_method == "bracketing":
+            self.add_stage(BracketingDriftStage(monitor_name=monitor_name))
+        elif norm_method == "quadratic":
+            self.add_stage(QuadraticDriftStage(monitor_name=monitor_name))
+        else:
+            raise ValueError(
+                f"Unknown drift correction method '{method}'. Expected 'linear', 'bracketing', or 'quadratic'."
+            )
 
     # --- Stage 4b: Elemental Mass Fraction (%C, %N) Calibration ---
 
