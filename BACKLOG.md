@@ -28,7 +28,7 @@ Roadmap for evolving **isotools** from a single-lab CF-IRMS toolkit (`v0.1.0`) i
   - *Scope:* Define `BaseReader` protocol in `isotools/readers/`; move `IsodatReader` to `isotools/readers/isodat.py` (with deprecated shim at `isotools/utils/readers.py`); add `CsvReader` and `Batch.from_dataframe()`; allow `Batch(..., reader=...)` auto-detection; make peak filtering configurable via `SystemConfig` / `LabProfile`.
   - *Acceptance:* Golden suite passes untouched; CSV, DataFrame, and Isodat Excel inputs produce identical canonical `Batch.replicates`; `make check` passes.
 
-- [ ] **PR 1.3 — Bulk Sulfur ($\delta^{34}\text{S}$ vs. VCDT)** (`feat/sulfur-d34s`)
+- [x] **PR 1.3 — Bulk Sulfur ($\delta^{34}\text{S}$ vs. VCDT)** (`feat/sulfur-d34s`)
   - *Depends on:* PR 1.1 *(can run in parallel with PR 1.2)*
   - *Scope:* Spec in `docs/specs/`; add `SULFUR_34S` `SystemConfig` (`d34s`, `VCDT`, `S`, m/z 64/66 mappings); add certified VCDT standards (`IAEA-S-1`, `IAEA-S-2`, `IAEA-S-3`, `IAEA-SO-5`, `IAEA-SO-6`, `NBS-127`, `USGS42_S`, `USGS43_S`); verify `apply_memory_correction()`, `calibrate_elemental_composition()` (`weight_pct_S`), and Excel/HTML exports.
   - *Acceptance:* Worked reference test passes; `make check` passes.

@@ -48,6 +48,18 @@ All built-in `u_true` values follow the strict $1\sigma$ ($k=1$) standard uncert
     -   `BENZOIC_ACID_C` (`Benzoic Acid` / `ac benzoico`, -28.80 ‰, 68.85 %C, lot-specific working standard)
     -   `ACETANILIDE_C` (`Acetanilide_C`, -29.53 ‰, 71.09 %C, lot-specific working standard)
 
+### 5. Sulfur ($\delta^{34}\text{S}$ vs. VCDT, `target_column="d34s"`)
+-   **Primary Scale-Defining & Silver Sulfide Standards (with %S `mass_fraction`):**
+    -   `IAEA_S1` (`IAEA-S-1`, $\text{Ag}_2\text{S}$, -0.30 ‰ exact by definition, 12.94 %S)
+    -   `IAEA_S2` (`IAEA-S-2`, $\text{Ag}_2\text{S}$, +22.62 ± 0.08 ‰, 12.94 %S)
+    -   `IAEA_S3` (`IAEA-S-3`, $\text{Ag}_2\text{S}$, -32.49 ± 0.08 ‰, 12.94 %S)
+-   **Barium Sulfate & Organic Keratin Standards:**
+    -   `IAEA_SO5` (`IAEA-SO-5`, $\text{BaSO}_4$, +0.49 ± 0.11 ‰, 13.74 %S)
+    -   `IAEA_SO6` (`IAEA-SO-6`, $\text{BaSO}_4$, -34.05 ± 0.08 ‰, 13.74 %S)
+    -   `NBS127_S` (`NBS-127`, $\text{BaSO}_4$, +21.12 ± 0.22 ‰, 13.74 %S)
+    -   `USGS42_S` (Tibetan human hair keratin, +7.84 ± 0.25 ‰)
+    -   `USGS43_S` (Indian human hair keratin, +10.46 ± 0.22 ‰)
+
 ## The `ReferenceMaterial` Model
 
 Each `ReferenceMaterial` is defined with:

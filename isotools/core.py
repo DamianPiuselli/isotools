@@ -636,7 +636,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         if self.config.amplitude_column:
             suffix = self.config.amplitude_column.split("_")[-1]
             possible_areas.append(f"area_{suffix}")
-        possible_areas.extend(["area_44", "area_28", "area_2", "area_all"])
+        possible_areas.extend(["area_64", "area_44", "area_28", "area_2", "area_all"])
 
         for col in possible_areas:
             if col in df.columns:

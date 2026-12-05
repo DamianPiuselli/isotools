@@ -9,7 +9,7 @@ from typing import Any
 # The user's primary starting point.
 # 3. Configurations
 # Pre-defined system setups.
-from .config import CARBON_13C, NITROGEN, WATER_H, WATER_O, SystemConfig, make_peak_filter
+from .config import CARBON_13C, NITROGEN, SULFUR_34S, WATER_H, WATER_O, SystemConfig, make_peak_filter
 from .core import Batch
 
 # 2. Data Models
@@ -36,9 +36,15 @@ from .standards import (
     IAEA_N1,
     IAEA_N2,
     IAEA_NO3,
+    IAEA_S1,
+    IAEA_S2,
+    IAEA_S3,
+    IAEA_SO5,
+    IAEA_SO6,
     INTERNATIONAL_STANDARDS,
     NBS18_C,
     NBS19_C,
+    NBS127_S,
     NIST8541,
     SLAP2_H,
     SLAP2_O,
@@ -52,6 +58,8 @@ from .standards import (
     USGS40_N,
     USGS41A_C,
     USGS41A_N,
+    USGS42_S,
+    USGS43_S,
     USGS45_H,
     USGS45_O,
     USGS46_H,
@@ -111,6 +119,7 @@ __all__ = [
     "WATER_H",
     "WATER_O",
     "CARBON_13C",
+    "SULFUR_34S",
     "INTERNATIONAL_STANDARDS",
     "USGS32",
     "USGS34",
@@ -156,6 +165,14 @@ __all__ = [
     "USGS62_C",
     "USGS63_C",
     "IAEA601_C",
+    "IAEA_S1",
+    "IAEA_S2",
+    "IAEA_S3",
+    "IAEA_SO5",
+    "IAEA_SO6",
+    "NBS127_S",
+    "USGS42_S",
+    "USGS43_S",
     "get_standard",
     "register_standard",
     "CalibrationStrategy",

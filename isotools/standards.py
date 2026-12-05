@@ -570,6 +570,111 @@ IAEA601_C = ReferenceMaterial(
 )
 
 # =============================================================================
+# 5. SULFUR STANDARDS (d34s vs. VCDT)
+# =============================================================================
+IAEA_S1 = ReferenceMaterial(
+    name="IAEA-S-1",
+    d_true=-0.30,
+    u_true=0.0,  # Exact VCDT scale-defining anchor by IUPAC/IAEA definition
+    aliases=["IAEA-S1", "IAEAS1", "S-1", "NIST8554"],
+    target_column="d34s",
+    mass_fraction=12.94,
+    category="primary",
+    matrix="silver sulfide",
+    scale="VCDT",
+    citation="Coplen & Krouse (1998); Brand et al. (2014), Pure Appl. Chem. 86(3):425-467",
+)
+
+IAEA_S2 = ReferenceMaterial(
+    name="IAEA-S-2",
+    d_true=22.62,
+    u_true=0.08,
+    aliases=["IAEA-S2", "IAEAS2", "S-2", "NIST8555"],
+    target_column="d34s",
+    mass_fraction=12.94,
+    category="secondary",
+    matrix="silver sulfide",
+    scale="VCDT",
+    citation="Brand et al. (2014), Pure Appl. Chem. 86(3):425-467; IAEA-S-2 Reference Sheet",
+)
+
+IAEA_S3 = ReferenceMaterial(
+    name="IAEA-S-3",
+    d_true=-32.49,
+    u_true=0.08,
+    aliases=["IAEA-S3", "IAEAS3", "S-3"],
+    target_column="d34s",
+    mass_fraction=12.94,
+    category="secondary",
+    matrix="silver sulfide",
+    scale="VCDT",
+    citation="Brand et al. (2014), Pure Appl. Chem. 86(3):425-467; IAEA-S-3 Reference Sheet",
+)
+
+IAEA_SO5 = ReferenceMaterial(
+    name="IAEA-SO-5",
+    d_true=0.49,
+    u_true=0.11,
+    aliases=["IAEA-SO5", "IAEASO5", "SO-5"],
+    target_column="d34s",
+    mass_fraction=13.74,
+    category="secondary",
+    matrix="barium sulfate",
+    scale="VCDT",
+    citation="Brand et al. (2014), Pure Appl. Chem. 86(3):425-467; IAEA-SO-5 Reference Sheet",
+)
+
+IAEA_SO6 = ReferenceMaterial(
+    name="IAEA-SO-6",
+    d_true=-34.05,
+    u_true=0.08,
+    aliases=["IAEA-SO6", "IAEASO6", "SO-6"],
+    target_column="d34s",
+    mass_fraction=13.74,
+    category="secondary",
+    matrix="barium sulfate",
+    scale="VCDT",
+    citation="Brand et al. (2014), Pure Appl. Chem. 86(3):425-467; IAEA-SO-6 Reference Sheet",
+)
+
+NBS127_S = ReferenceMaterial(
+    name="NBS-127",
+    d_true=21.12,
+    u_true=0.22,
+    aliases=["NBS127", "NIST8557", "NIST-8557"],
+    target_column="d34s",
+    mass_fraction=13.74,
+    category="secondary",
+    matrix="barium sulfate",
+    scale="VCDT",
+    citation="Brand et al. (2014), Pure Appl. Chem. 86(3):425-467; NIST RM 8557",
+)
+
+USGS42_S = ReferenceMaterial(
+    name="USGS42_S",
+    d_true=7.84,
+    u_true=0.25,
+    aliases=["USGS42", "USGS-42"],
+    target_column="d34s",
+    category="secondary",
+    matrix="human hair keratin",
+    scale="VCDT",
+    citation="Coplen & Qi (2012); Brand et al. (2014), Pure Appl. Chem. 86(3):425-467",
+)
+
+USGS43_S = ReferenceMaterial(
+    name="USGS43_S",
+    d_true=10.46,
+    u_true=0.22,
+    aliases=["USGS43", "USGS-43"],
+    target_column="d34s",
+    category="secondary",
+    matrix="human hair keratin",
+    scale="VCDT",
+    citation="Coplen & Qi (2012); Brand et al. (2014), Pure Appl. Chem. 86(3):425-467",
+)
+
+# =============================================================================
 # 5. DEPRECATED LEGACY LAB WORKING STANDARDS (removed in v1.0)
 #    External labs should define working standards in a TOML LabProfile or
 #    via Batch(..., custom_standards=...) / register_standard().
@@ -742,6 +847,15 @@ INTERNATIONAL_STANDARDS: List[ReferenceMaterial] = [
     USGS62_C,
     USGS63_C,
     IAEA601_C,
+    # Sulfur 34S
+    IAEA_S1,
+    IAEA_S2,
+    IAEA_S3,
+    IAEA_SO5,
+    IAEA_SO6,
+    NBS127_S,
+    USGS42_S,
+    USGS43_S,
 ]
 
 DEFAULT_STANDARDS: List[ReferenceMaterial] = list(INTERNATIONAL_STANDARDS)

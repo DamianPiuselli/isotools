@@ -14,6 +14,7 @@ isotools/
 │   ├── specs/
 │   │   ├── PR_1_1_standards_and_lab_profiles.md
 │   │   ├── PR_1_2_pluggable_readers.md
+│   │   ├── PR_1_3_sulfur_d34s.md
 │   │   └── TEMPLATE.md         # 1-page FIRMS/GUM metrological spec template
 │   ├── calibration_and_uncertainty.md
 │   ├── concepts_and_workflow.md
@@ -37,7 +38,7 @@ isotools/
 ├── isotools/                   # Main package source
 │   ├── __init__.py
 │   ├── core.py                 # The 'Batch' controller & canonical CF-IRMS pipeline
-│   ├── config.py               # System configurations (NITROGEN, WATER_H, WATER_O, CARBON_13C)
+│   ├── config.py               # System configurations (NITROGEN, WATER_H, WATER_O, CARBON_13C, SULFUR_34S)
 │   ├── diagnostics.py          # Automated outlier, area/amplitude, and extrapolation diagnostics
 │   ├── elemental.py            # Elemental composition (%C/%N) calibration stage
 │   ├── models.py               # Data classes (ReferenceMaterial)
@@ -88,6 +89,7 @@ isotools/
 │   ├── test_reporting.py
 │   ├── test_standards_expanded.py
 │   ├── test_strategies.py
+│   ├── test_sulfur.py
 │   └── test_uncertainty_budget.py
 ├── AGENTS.md                   # AI Agents architecture & style guide
 ├── BACKLOG.md                  # Project roadmap and completed/pending tasks

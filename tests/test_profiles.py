@@ -64,7 +64,7 @@ def test_default_standards_are_strictly_international() -> None:
     assert len(INTERNATIONAL_STANDARDS) > 0
     for std in INTERNATIONAL_STANDARDS:
         assert std.category in {"primary", "secondary"}, f"{std.name} has category={std.category}"
-        assert std.scale in {"AIR-N2", "VSMOW-SLAP", "VPDB"}
+        assert std.scale in {"AIR-N2", "VSMOW-SLAP", "VPDB", "VCDT"}
         assert std.matrix
         assert std.citation
 

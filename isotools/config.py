@@ -114,6 +114,22 @@ CARBON_13C_MAPPING = {
     "Area 46": "area_46",
 }
 
+SULFUR_34S_MAPPING = {
+    "Row": "row",
+    "Identifier 1": "sample_name",
+    "Identifier 2": "sample_id_2",
+    "Peak Nr": "peak_nr",
+    "Amount": "amount",
+    "Area All": "area_all",
+    "Comment": "comment",
+    "d 34S/32S": "d34s",
+    "R 34S/32S": "r34s",
+    "Ampl 64": "amp_64",
+    "Ampl 66": "amp_66",
+    "Area 64": "area_64",
+    "Area 66": "area_66",
+}
+
 # The public objects
 NITROGEN = SystemConfig(
     name="Nitrogen (N2)",
@@ -162,4 +178,16 @@ CARBON_13C = SystemConfig(
     absolute_range=(-100.0, 50.0),
     scale="VPDB",
     element_symbol="C",
+)
+
+SULFUR_34S = SystemConfig(
+    name="Sulfur (34S)",
+    target_column="d34s",
+    column_mapping=SULFUR_34S_MAPPING,
+    sample_peak_nr=2,
+    method_precision=0.30,
+    amplitude_column="amp_64",
+    absolute_range=(-60.0, 60.0),
+    scale="VCDT",
+    element_symbol="S",
 )
