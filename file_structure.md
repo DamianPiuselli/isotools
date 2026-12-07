@@ -23,6 +23,7 @@ isotools/
 │   │   ├── PR_3_2_homogeneity_and_outliers.md
 │   │   ├── PR_3_3_westgard_cusum_pt.md
 │   │   ├── PR_4_1_interactive_workbench_and_recipes.md
+│   │   ├── PR_4_2_flexible_cfirms_ingestion.md
 │   │   └── TEMPLATE.md         # 1-page FIRMS/GUM metrological spec template
 │   ├── calibration_and_uncertainty.md
 │   ├── concepts_and_workflow.md
@@ -81,9 +82,9 @@ isotools/
 │   │   ├── __init__.py
 │   │   ├── cli.py              # `isotools-app` local launcher
 │   │   ├── helpers.py          # Pure-Python cues, Plotly figures, byte I/O, demos
-│   │   └── streamlit_app.py    # Guided 5-tab CF-IRMS workbench UI
+│   │   └── streamlit_app.py    # Guided 6-tab CF-IRMS workbench UI (incl. Method & Column Mapper)
 │   ├── core.py                 # The 'Batch' controller & canonical CF-IRMS pipeline
-│   ├── config.py               # System configurations (NITROGEN, WATER_H, WATER_O, CARBON_13C, SULFUR_34S)
+│   ├── config.py               # System configurations (NITROGEN, WATER_H, WATER_O, CARBON_13C, CARBONATE_O, SULFUR_34S)
 │   ├── diagnostics.py          # Automated outlier, area/amplitude, and extrapolation diagnostics
 │   ├── elemental.py            # Elemental composition (%C/%N) calibration stage
 │   ├── metrology/              # FIRMS 3rd Ed. expanded, MC, and top-down metrology helpers
@@ -100,8 +101,9 @@ isotools/
 │   │   ├── linearity.py
 │   │   └── memory.py
 │   ├── plotting.py             # Matplotlib drift and calibration diagnostic plots
-│   ├── profiles/               # External TOML LabProfile & RunRecipe loaders
+│   ├── profiles/               # External TOML LabProfile, IngestionSpec & RunRecipe loaders
 │   │   ├── __init__.py
+│   │   ├── ingestion.py        # Vendor presets, header/delimiter detection, peak & column mapping
 │   │   ├── profile.py
 │   │   └── recipe.py
 │   ├── qaqc_log.py             # Long-term QA/QC CSV logger & Shewhart control charts
@@ -147,6 +149,7 @@ isotools/
 │   ├── test_core.py
 │   ├── test_drift.py
 │   ├── test_examples_smoke.py
+│   ├── test_flexible_ingestion.py
 │   ├── test_homogeneity_and_outliers.py
 │   ├── test_indirect_blank_and_drift.py
 │   ├── test_linearity.py

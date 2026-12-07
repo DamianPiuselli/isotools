@@ -9,7 +9,19 @@ from typing import Any
 # The user's primary starting point.
 # 3. Configurations
 # Pre-defined system setups.
-from .config import CARBON_13C, NITROGEN, SULFUR_34S, WATER_H, WATER_O, SystemConfig, make_peak_filter
+from .config import (
+    CARBON_13C,
+    CARBONATE_O,
+    CFIRMS_TECHNIQUES,
+    ISOTOPE_SCALES,
+    NITROGEN,
+    SULFUR_34S,
+    WATER_H,
+    WATER_O,
+    SystemConfig,
+    make_peak_filter,
+    make_value_filter,
+)
 from .core import Batch
 
 # 2. Data Models
@@ -44,7 +56,13 @@ from .pipeline import (
     PerturbationParam,
     QuadraticDriftStage,
 )
-from .profiles import LabProfile, RunRecipe, SystemProfileOverride
+from .profiles import (
+    IngestionSpec,
+    LabProfile,
+    RunRecipe,
+    SystemProfileOverride,
+    build_config_from_ingestion,
+)
 from .qaqc_log import QualityControlLog
 from .readers import BaseReader, CsvReader, DataFrameReader, IsodatReader
 
@@ -61,6 +79,7 @@ from .standards import (
     IAEA600_N,
     IAEA601_C,
     IAEA603_C,
+    IAEA603_O,
     IAEA_CH6,
     IAEA_N1,
     IAEA_N2,
@@ -71,8 +90,11 @@ from .standards import (
     IAEA_SO5,
     IAEA_SO6,
     INTERNATIONAL_STANDARDS,
+    LSVEC_C,
     NBS18_C,
+    NBS18_O,
     NBS19_C,
+    NBS19_O,
     NBS127_S,
     NIST8541,
     SLAP2_H,
@@ -110,6 +132,7 @@ from .standards import (
     SRM1649a,
     get_standard,
     register_standard,
+    scales_compatible,
 )
 
 # 5. Strategies
@@ -146,6 +169,8 @@ __all__ = [
     "QualityControlLog",
     "LabProfile",
     "RunRecipe",
+    "IngestionSpec",
+    "build_config_from_ingestion",
     "SystemProfileOverride",
     "BaseReader",
     "IsodatReader",
@@ -153,7 +178,10 @@ __all__ = [
     "DataFrameReader",
     "ReferenceMaterial",
     "SystemConfig",
+    "CFIRMS_TECHNIQUES",
+    "ISOTOPE_SCALES",
     "make_peak_filter",
+    "make_value_filter",
     "CorrectionStage",
     "PerturbationParam",
     "TopDownUncertaintyResult",
@@ -183,6 +211,7 @@ __all__ = [
     "WATER_H",
     "WATER_O",
     "CARBON_13C",
+    "CARBONATE_O",
     "SULFUR_34S",
     "INTERNATIONAL_STANDARDS",
     "USGS32",
@@ -221,6 +250,10 @@ __all__ = [
     "NBS19_C",
     "NBS18_C",
     "IAEA603_C",
+    "NBS19_O",
+    "NBS18_O",
+    "IAEA603_O",
+    "LSVEC_C",
     "IAEA_CH6",
     "IAEA600_C",
     "USGS40_C",
@@ -239,6 +272,7 @@ __all__ = [
     "USGS43_S",
     "get_standard",
     "register_standard",
+    "scales_compatible",
     "CalibrationStrategy",
     "SinglePointOffset",
     "TwoPointLinear",

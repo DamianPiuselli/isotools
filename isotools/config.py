@@ -3,7 +3,7 @@ Configuration module for isotope systems and their specific processing rules.
 """
 
 from dataclasses import dataclass, field
-from typing import Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Sequence, Tuple
 
 import pandas as pd
 
@@ -24,6 +24,51 @@ def make_peak_filter(peak_nr: Optional[int]) -> Callable[[pd.DataFrame], pd.Data
         return df
 
     return _filter_peaks
+
+
+def make_value_filter(
+    column: Optional[str],
+    values: Optional[Sequence[Any]],
+) -> Callable[[pd.DataFrame], pd.DataFrame]:
+    """
+    Creates a flexible DataFrame value-filter closure on `column` matching any entry in `values`.
+
+    Matches numeric values tolerantly (e.g. `3`, `3.0`, `"3"`) and strings stripped
+    case-insensitively (e.g. `"N2"` matches `"n2"`). Returns identity if `column` or
+    `values` is empty.
+    """
+    if not column or not values:
+        return _identity_filter
+
+    target_col = str(column)
+    numeric_targets: set[float] = set()
+    string_targets: set[str] = set()
+    for val in values:
+        if isinstance(val, (int, float)) and not isinstance(val, bool):
+            numeric_targets.add(float(val))
+            string_targets.add(str(val).strip().lower())
+        else:
+            s_val = str(val).strip()
+            string_targets.add(s_val.lower())
+            try:
+                numeric_targets.add(float(s_val))
+            except ValueError:
+                pass
+
+    def _filter_values(df: pd.DataFrame) -> pd.DataFrame:
+        if target_col not in df.columns:
+            return df
+        series = df[target_col]
+        mask = pd.Series(False, index=df.index)
+        if numeric_targets:
+            num_series = pd.to_numeric(series, errors="coerce")
+            mask = mask | num_series.isin(numeric_targets)
+        if string_targets:
+            str_series = series.fillna("").astype(str).str.strip().str.lower()
+            mask = mask | str_series.isin(string_targets)
+        return df[mask].copy()
+
+    return _filter_values
 
 
 @dataclass
@@ -50,9 +95,16 @@ class SystemConfig:
     scale: str = ""
     # Chemical symbol of the element (e.g., "H", "O", "C", "N")
     element_symbol: str = ""
+    # Optional preferred peak area column name (e.g., "area_all", "area_28")
+    area_column: str = ""
+    # Generalized peak/component selector (takes precedence over sample_peak_nr when set)
+    peak_filter_column: Optional[str] = None
+    peak_filter_values: Optional[Tuple[Any, ...]] = None
 
     def __post_init__(self) -> None:
-        if self.sample_peak_nr is not None and self.filter_func is _identity_filter:
+        if self.peak_filter_values and self.filter_func is _identity_filter:
+            self.filter_func = make_value_filter(self.peak_filter_column or "peak_nr", self.peak_filter_values)
+        elif self.sample_peak_nr is not None and self.filter_func is _identity_filter:
             self.filter_func = make_peak_filter(self.sample_peak_nr)
 
 
@@ -131,6 +183,18 @@ SULFUR_34S_MAPPING = {
     "Area 66": "area_66",
 }
 
+CARBONATE_O_MAPPING = {
+    "Row": "row",
+    "Identifier 1": "sample_name",
+    "Identifier 2": "sample_id_2",
+    "Peak Nr": "peak_nr",
+    "Area All": "area_all",
+    "Comment": "comment",
+    "d 18O/16O": "d18o",
+    "Ampl 44": "amp_44",
+    "Area 44": "area_44",
+}
+
 # The public objects
 NITROGEN = SystemConfig(
     name="Nitrogen (N2)",
@@ -192,3 +256,52 @@ SULFUR_34S = SystemConfig(
     scale="VCDT",
     element_symbol="S",
 )
+
+CARBONATE_O = SystemConfig(
+    name="Carbonate (18O)",
+    target_column="d18o",
+    column_mapping=CARBONATE_O_MAPPING,
+    sample_peak_nr=None,
+    method_precision=0.10,
+    amplitude_column="amp_44",
+    absolute_range=(-40.0, 20.0),
+    scale="VPDB",
+    element_symbol="O",
+)
+
+# --- CF-IRMS Technique & Scale Catalogs ---
+
+CFIRMS_TECHNIQUES: Dict[str, Dict[str, Any]] = {
+    "ea_irms": {
+        "label": "EA-IRMS (Elemental Analyzer — Combustion)",
+        "description": "Bulk solid/liquid combustion for δ15N, δ13C, δ34S; typically uses Blank, Linearity, Drift, and %Element.",
+        "typical_systems": ["d15n", "d13c", "d34s"],
+        "typical_cues": ["blank", "linearity", "drift", "elemental"],
+    },
+    "tcea_irms": {
+        "label": "TC/EA-IRMS (High-Temperature Pyrolysis)",
+        "description": "Water & organic H/O pyrolysis (δ2H, δ18O); typically uses Memory/First-k, Drift, and Linearity.",
+        "typical_systems": ["d2h", "d18o"],
+        "typical_cues": ["memory", "blank", "linearity", "drift"],
+    },
+    "gasbench": {
+        "label": "GasBench / Headspace Equilibration (CO2 / Carbonates)",
+        "description": "Multi-peak vial equilibration (δ13C, δ18O, δ2H); supports selecting sample peak(s) and Drift/Linearity.",
+        "typical_systems": ["d18o", "d13c", "d2h"],
+        "typical_cues": ["linearity", "drift"],
+    },
+    "generic_cfirms": {
+        "label": "Generic / Pre-filtered CF-IRMS Table",
+        "description": "1 row per injection without vendor peak filtering (CSV/TSV/Excel summary tables).",
+        "typical_systems": ["d15n", "d13c", "d2h", "d18o", "d34s", "custom"],
+        "typical_cues": ["blank", "linearity", "drift"],
+    },
+}
+
+ISOTOPE_SCALES: Dict[str, list[str]] = {
+    "d15n": ["AIR-N2"],
+    "d13c": ["VPDB", "VPDB-LSVEC"],
+    "d2h": ["VSMOW-SLAP"],
+    "d18o": ["VSMOW-SLAP", "VPDB"],
+    "d34s": ["VCDT"],
+}

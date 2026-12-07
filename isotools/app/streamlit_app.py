@@ -3,7 +3,8 @@ Interactive CF-IRMS Analyst Workbench built on isotools + Streamlit (runs locall
 """
 
 import io
-from typing import Any, Dict, List, Optional
+from dataclasses import replace
+from typing import Any, Dict, List, Optional, Union
 
 import numpy as np
 import pandas as pd
@@ -27,8 +28,19 @@ from isotools.app.helpers import (
     list_excel_sheets,
     load_batch_from_bytes,
 )
+from isotools.config import CFIRMS_TECHNIQUES, ISOTOPE_SCALES, SystemConfig
 from isotools.metrology import propagate_monte_carlo
-from isotools.profiles.profile import LabProfile
+from isotools.models import ReferenceMaterial
+from isotools.profiles.ingestion import (
+    ROLE_LABELS,
+    VENDOR_PRESETS,
+    detect_delimiter,
+    detect_header_row,
+    guess_column_map,
+    read_raw_table_bytes,
+    summarize_peak_candidates,
+)
+from isotools.profiles.profile import LabProfile, SystemProfileOverride
 from isotools.profiles.recipe import STRATEGY_REGISTRY, SYSTEM_CONFIGS, RunRecipe
 
 st.set_page_config(
@@ -52,10 +64,29 @@ def _render_cue(cue: Dict[str, Any]) -> None:
         st.info(msg)
 
 
-def _apply_recipe_to_state(recipe: RunRecipe) -> None:
-    """Synchronizes a RunRecipe into `st.session_state` widget defaults."""
+def _default_scale_for(system_key: str) -> str:
+    scales = ISOTOPE_SCALES.get(system_key, [])
+    return scales[0] if scales else ""
+
+
+def _apply_recipe_to_state(recipe: RunRecipe, lock_ingestion: bool = True) -> None:
+    """Synchronizes a RunRecipe into `st.session_state` workflow fields."""
     st.session_state["recipe_state"] = recipe
     st.session_state["system_key"] = recipe.system
+    st.session_state["technique"] = recipe.technique
+    st.session_state["scale"] = recipe.scale or _default_scale_for(recipe.system)
+    st.session_state["custom_analyte_name"] = recipe.custom_analyte_name or "Custom Analyte"
+    st.session_state["custom_target_column"] = recipe.custom_target_column or "d_custom"
+    st.session_state["custom_element_symbol"] = recipe.custom_element_symbol or ""
+    st.session_state["header_row"] = int(recipe.header_row)
+    st.session_state["delimiter"] = recipe.delimiter
+    st.session_state["decimal"] = recipe.decimal
+    st.session_state["column_map"] = dict(recipe.column_map)
+    st.session_state["peak_filter_mode"] = recipe.peak_filter_mode
+    st.session_state["peak_filter_column"] = recipe.peak_filter_column
+    st.session_state["peak_filter_values"] = list(recipe.peak_filter_values)
+    st.session_state["auto_map_locked"] = lock_ingestion
+
     st.session_state["excluded_rows"] = list(recipe.excluded_rows)
     st.session_state["exclude_first_k"] = recipe.exclude_first_k
     st.session_state["anchors"] = list(recipe.anchors)
@@ -86,12 +117,85 @@ def _apply_recipe_to_state(recipe: RunRecipe) -> None:
 
 def _init_defaults() -> None:
     if "system_key" not in st.session_state:
-        _apply_recipe_to_state(RunRecipe())
+        _apply_recipe_to_state(RunRecipe(), lock_ingestion=False)
     if "data_bytes" not in st.session_state:
         st.session_state["data_bytes"] = None
         st.session_state["data_name"] = ""
     if "mc_result" not in st.session_state:
         st.session_state["mc_result"] = None
+    if "vendor_preset" not in st.session_state:
+        st.session_state["vendor_preset"] = "auto"
+    if "custom_standards_df" not in st.session_state:
+        st.session_state["custom_standards_df"] = pd.DataFrame(
+            columns=["name", "d_true", "u_true", "scale", "aliases", "mass_fraction", "u_mass_fraction"]
+        )
+    if "profile_lab_name" not in st.session_state:
+        st.session_state["profile_lab_name"] = "My Isotope Laboratory"
+    if "profile_method_precision" not in st.session_state:
+        st.session_state["profile_method_precision"] = None
+    if "loaded_profile_sig" not in st.session_state:
+        st.session_state["loaded_profile_sig"] = ""
+
+
+def _standards_to_df(standards: List[ReferenceMaterial]) -> pd.DataFrame:
+    rows: List[Dict[str, Any]] = []
+    for s in standards:
+        rows.append(
+            {
+                "name": s.name,
+                "d_true": float(s.d_true),
+                "u_true": float(s.u_true),
+                "scale": s.scale or "",
+                "aliases": ", ".join(s.aliases),
+                "mass_fraction": float(s.mass_fraction) if s.mass_fraction is not None else np.nan,
+                "u_mass_fraction": float(s.u_mass_fraction),
+            }
+        )
+    if not rows:
+        return pd.DataFrame(
+            columns=["name", "d_true", "u_true", "scale", "aliases", "mass_fraction", "u_mass_fraction"]
+        )
+    return pd.DataFrame(rows)
+
+
+def _df_to_standards(df: pd.DataFrame, target_column: str, default_scale: str) -> List[ReferenceMaterial]:
+    out: List[ReferenceMaterial] = []
+    if df is None or df.empty:
+        return out
+    for _, row in df.iterrows():
+        raw_name = row.get("name")
+        if pd.isna(raw_name) or not str(raw_name).strip():
+            continue
+        d_val = row.get("d_true")
+        u_val = row.get("u_true")
+        if pd.isna(d_val) or pd.isna(u_val):
+            continue
+        aliases_raw = row.get("aliases")
+        aliases = (
+            [a.strip() for a in str(aliases_raw).split(",") if a.strip()]
+            if pd.notna(aliases_raw) and str(aliases_raw).strip()
+            else []
+        )
+        scale_raw = row.get("scale")
+        std_scale = (
+            str(scale_raw).strip() if pd.notna(scale_raw) and str(scale_raw).strip() else (default_scale or None)
+        )
+        mf_raw = row.get("mass_fraction")
+        umf_raw = row.get("u_mass_fraction")
+        out.append(
+            ReferenceMaterial(
+                name=str(raw_name).strip(),
+                d_true=float(d_val),
+                u_true=max(0.0, float(u_val)),
+                aliases=aliases,
+                target_column=target_column,
+                mass_fraction=float(mf_raw) if pd.notna(mf_raw) else None,
+                u_mass_fraction=max(0.0, float(umf_raw)) if pd.notna(umf_raw) else 0.0,
+                category="working",
+                scale=std_scale,
+            )
+        )
+    return out
 
 
 _init_defaults()
@@ -104,15 +208,7 @@ st.caption(
 
 # --- Sidebar: Data Source, LabProfile, and Recipe Import ---
 with st.sidebar:
-    st.header("1. Setup & Data")
-    sys_keys = list(SYSTEM_CONFIGS.keys())
-    selected_sys = st.selectbox(
-        "Isotope System",
-        options=sys_keys,
-        index=sys_keys.index(st.session_state["system_key"]),
-        format_func=lambda k: SYSTEM_LABELS.get(k, k),
-    )
-    st.session_state["system_key"] = selected_sys
+    st.header("1. Data & Profiles")
 
     uploaded_data = st.file_uploader(
         "Sequence File (.xlsx, .xls, .csv, .tsv)",
@@ -124,23 +220,46 @@ with st.sidebar:
             st.session_state["data_bytes"] = raw_bytes
             st.session_state["data_name"] = uploaded_data.name
             st.session_state["mc_result"] = None
+            st.session_state["auto_map_locked"] = False
+            st.session_state["column_map"] = {}
+            st.session_state["peak_filter_mode"] = "default"
+            st.session_state["peak_filter_column"] = None
+            st.session_state["peak_filter_values"] = []
+            st.session_state["excluded_rows"] = []
+            st.session_state["exclude_first_k"] = None
+            suffix = uploaded_data.name.lower().rsplit(".", 1)[-1] if "." in uploaded_data.name else ""
+            if suffix in {"csv", "tsv", "txt"}:
+                st.session_state["delimiter"] = detect_delimiter(raw_bytes, uploaded_data.name)
+            else:
+                st.session_state["delimiter"] = None
+            st.session_state["header_row"] = detect_header_row(
+                raw_bytes,
+                uploaded_data.name,
+                delimiter=st.session_state["delimiter"],
+            )
 
-    st.markdown("**Or load a built-in demo:**")
+    st.markdown("**Or load a built-in CF-IRMS demo:**")
     c_demo1, c_demo2 = st.columns(2)
-    if c_demo1.button("Demo: EA δ15N", use_container_width=True):
+    if c_demo1.button("EA δ15N", use_container_width=True):
         fname, dbytes, demo_recipe = build_demo_sequence_bytes("nitrogen_ea")
         st.session_state["data_bytes"] = dbytes
         st.session_state["data_name"] = fname
-        _apply_recipe_to_state(demo_recipe)
+        _apply_recipe_to_state(demo_recipe, lock_ingestion=True)
         st.rerun()
-    if c_demo2.button("Demo: Water δ18O", use_container_width=True):
+    if c_demo2.button("Water δ18O", use_container_width=True):
         fname, dbytes, demo_recipe = build_demo_sequence_bytes("water_o18")
         st.session_state["data_bytes"] = dbytes
         st.session_state["data_name"] = fname
-        _apply_recipe_to_state(demo_recipe)
+        _apply_recipe_to_state(demo_recipe, lock_ingestion=True)
+        st.rerun()
+    if st.button("GasBench Carbonate δ18O (VPDB)", use_container_width=True):
+        fname, dbytes, demo_recipe = build_demo_sequence_bytes("carbonate_gasbench")
+        st.session_state["data_bytes"] = dbytes
+        st.session_state["data_name"] = fname
+        _apply_recipe_to_state(demo_recipe, lock_ingestion=True)
         st.rerun()
 
-    sheet_name: int | str = 0
+    sheet_name: Union[int, str] = 0
     if st.session_state["data_bytes"] is not None:
         sheets = list_excel_sheets(st.session_state["data_bytes"], st.session_state["data_name"])
         if len(sheets) > 1:
@@ -153,11 +272,40 @@ with st.sidebar:
     active_profile: Optional[LabProfile] = None
     if uploaded_profile is not None:
         try:
-            active_profile = LabProfile.from_toml_text(
-                uploaded_profile.getvalue().decode("utf-8"),
-                source_name=uploaded_profile.name,
-            )
+            prof_text = uploaded_profile.getvalue().decode("utf-8")
+            active_profile = LabProfile.from_toml_text(prof_text, source_name=uploaded_profile.name)
             st.success(f"Loaded profile: {active_profile.name}")
+            prof_sig = f"{uploaded_profile.name}:{len(prof_text)}:{st.session_state['system_key']}"
+            if prof_sig != st.session_state.get("loaded_profile_sig"):
+                st.session_state["loaded_profile_sig"] = prof_sig
+                st.session_state["profile_lab_name"] = active_profile.name
+                st.session_state["custom_standards_df"] = _standards_to_df(active_profile.standards)
+                cur_sys = st.session_state["system_key"]
+                ov = active_profile.systems.get(cur_sys)
+                if ov is not None:
+                    if ov.technique:
+                        st.session_state["technique"] = ov.technique
+                    if ov.scale:
+                        st.session_state["scale"] = ov.scale
+                    if ov.header_row is not None:
+                        st.session_state["header_row"] = int(ov.header_row)
+                    if ov.delimiter is not None:
+                        st.session_state["delimiter"] = ov.delimiter
+                    if ov.decimal is not None:
+                        st.session_state["decimal"] = ov.decimal
+                    if ov.column_map:
+                        st.session_state["column_map"] = dict(ov.column_map)
+                        st.session_state["auto_map_locked"] = True
+                    if ov.peak_filter_mode:
+                        st.session_state["peak_filter_mode"] = ov.peak_filter_mode
+                    if ov.peak_filter_column:
+                        st.session_state["peak_filter_column"] = ov.peak_filter_column
+                    if ov.peak_filter_values is not None:
+                        st.session_state["peak_filter_values"] = list(ov.peak_filter_values)
+                    if ov.blank_identifier:
+                        st.session_state["blank_identifier"] = ov.blank_identifier
+                    if ov.method_precision is not None:
+                        st.session_state["profile_method_precision"] = float(ov.method_precision)
         except Exception as exc:
             st.error(f"Invalid LabProfile TOML: {exc}")
 
@@ -168,7 +316,7 @@ with st.sidebar:
                 uploaded_recipe.getvalue().decode("utf-8"),
                 source_name=uploaded_recipe.name,
             )
-            _apply_recipe_to_state(loaded_recipe)
+            _apply_recipe_to_state(loaded_recipe, lock_ingestion=True)
             st.success("Recipe applied.")
             st.rerun()
         except Exception as exc:
@@ -177,23 +325,384 @@ with st.sidebar:
 if st.session_state["data_bytes"] is None:
     st.info(
         "Upload a CF-IRMS sequence file in the sidebar (`.xlsx`, `.xls`, `.csv`, `.tsv`) "
-        "or click one of the **Demo** buttons to explore the interactive workflow."
+        "or click one of the **Demo** buttons, then configure technique, scale, and columns in Tab 0."
     )
     st.stop()
 
-# Load fresh Batch from bytes for deterministic state reconstruction
+tab_import, tab_triage, tab_corr, tab_cal, tab_res, tab_export = st.tabs(
+    [
+        "0. Method & Import",
+        "1. Triage & Exclusions",
+        "2. Pre-Calibration",
+        "3. Calibration & QA/QC",
+        "4. Results & Uncertainty",
+        "5. Export & Recipe",
+    ]
+)
+
+# === TAB 0: METHOD, SCALE, TABLE LAYOUT & COLUMN MAPPING ===
+with tab_import:
+    st.subheader("A. CF-IRMS Technique, Isotope System & Reference Scale")
+    c_m1, c_m2, c_m3 = st.columns(3)
+
+    tech_keys = list(CFIRMS_TECHNIQUES.keys())
+    cur_tech = st.session_state["technique"] if st.session_state["technique"] in tech_keys else "ea_irms"
+    sel_tech = c_m1.selectbox(
+        "CF-IRMS Technique",
+        options=tech_keys,
+        index=tech_keys.index(cur_tech),
+        format_func=lambda k: str(CFIRMS_TECHNIQUES[k]["label"]),
+    )
+    st.session_state["technique"] = sel_tech
+
+    sys_keys = list(SYSTEM_CONFIGS.keys()) + ["custom"]
+    cur_sys = st.session_state["system_key"] if st.session_state["system_key"] in sys_keys else "d15n"
+    sel_sys = c_m2.selectbox(
+        "Isotope System (Analyte)",
+        options=sys_keys,
+        index=sys_keys.index(cur_sys),
+        format_func=lambda k: SYSTEM_LABELS.get(k, k),
+    )
+    if sel_sys != st.session_state["system_key"]:
+        st.session_state["system_key"] = sel_sys
+        st.session_state["scale"] = _default_scale_for(sel_sys)
+        st.session_state["profile_method_precision"] = None
+        if not st.session_state.get("auto_map_locked"):
+            st.session_state["column_map"] = {}
+
+    scale_presets = list(ISOTOPE_SCALES.get(sel_sys, [])) + ["Custom..."]
+    cur_scale = st.session_state.get("scale") or _default_scale_for(sel_sys)
+    scale_idx = scale_presets.index(cur_scale) if cur_scale in scale_presets else len(scale_presets) - 1
+    sel_scale_choice = c_m3.selectbox("Reference Scale", options=scale_presets, index=scale_idx)
+    if sel_scale_choice == "Custom...":
+        custom_scale = c_m3.text_input("Custom Scale Name", value=cur_scale if cur_scale != "Custom..." else "")
+        st.session_state["scale"] = custom_scale.strip()
+    else:
+        st.session_state["scale"] = sel_scale_choice
+
+    if sel_sys == "custom":
+        cc1, cc2, cc3 = st.columns(3)
+        st.session_state["custom_analyte_name"] = cc1.text_input(
+            "Analyte Label", value=st.session_state.get("custom_analyte_name", "Custom Analyte")
+        )
+        st.session_state["custom_target_column"] = cc2.text_input(
+            "Internal Column Key (lowercase)", value=st.session_state.get("custom_target_column", "d_custom")
+        )
+        st.session_state["custom_element_symbol"] = cc3.text_input(
+            "Element Symbol (optional, e.g. C, N)", value=st.session_state.get("custom_element_symbol", "")
+        )
+
+    st.caption(str(CFIRMS_TECHNIQUES[sel_tech]["description"]))
+    if sel_sys == "d13c" and st.session_state["scale"] == "VPDB-LSVEC":
+        st.warning(
+            "IUPAC/IAEA (2017) advised discontinuing LSVEC for δ13C due to atmospheric CO2 absorption drift. "
+            "Use VPDB for modern runs; keep VPDB-LSVEC only when re-evaluating legacy datasets."
+        )
+    elif sel_sys == "d18o":
+        if st.session_state["scale"] == "VPDB":
+            st.info(
+                "δ18O scale set to **VPDB** (carbonates). Certified anchors/controls will be filtered to VPDB materials "
+                "(e.g., NBS19, IAEA-603, NBS18) and isolated from VSMOW-SLAP water standards."
+            )
+        elif st.session_state["scale"] == "VSMOW-SLAP":
+            st.info(
+                "δ18O scale set to **VSMOW-SLAP** (waters / organics). Certified anchors/controls are filtered to "
+                "VSMOW-SLAP materials (e.g., VSMOW2, SLAP2, GISP, USGS45–48)."
+            )
+
+    st.divider()
+    st.subheader("B. File Layout & Raw Table Preview")
+    is_excel = st.session_state["data_name"].lower().endswith((".xlsx", ".xls", ".xlsm"))
+    c_f1, c_f2, c_f3, c_f4, c_f5 = st.columns([1.0, 1.0, 1.0, 1.4, 1.3])
+    new_hdr = int(
+        c_f1.number_input("Header Row (0-based)", min_value=0, max_value=50, value=int(st.session_state["header_row"]))
+    )
+    if new_hdr != st.session_state["header_row"]:
+        st.session_state["header_row"] = new_hdr
+        if not st.session_state.get("auto_map_locked"):
+            st.session_state["column_map"] = {}
+
+    if is_excel:
+        c_f2.text_input("Delimiter", value="Excel Sheet", disabled=True)
+        c_f3.text_input("Decimal", value=".", disabled=True)
+    else:
+        delim_opts: List[Optional[str]] = [None, ",", ";", "\t"]
+        cur_delim = st.session_state.get("delimiter")
+        d_idx = delim_opts.index(cur_delim) if cur_delim in delim_opts else 0
+        sel_delim = c_f2.selectbox(
+            "Delimiter",
+            options=delim_opts,
+            index=d_idx,
+            format_func=lambda d: "Auto" if d is None else ("Tab" if d == "\t" else d),
+        )
+        if sel_delim != st.session_state.get("delimiter"):
+            st.session_state["delimiter"] = sel_delim
+            if not st.session_state.get("auto_map_locked"):
+                st.session_state["column_map"] = {}
+
+        dec_opts = [".", ","]
+        cur_dec = st.session_state.get("decimal", ".") if st.session_state.get("decimal") in dec_opts else "."
+        st.session_state["decimal"] = c_f3.selectbox(
+            "Decimal Separator", options=dec_opts, index=dec_opts.index(cur_dec)
+        )
+
+    preset_opts = ["auto"] + list(VENDOR_PRESETS.keys())
+    cur_preset = st.session_state.get("vendor_preset", "auto")
+    sel_preset = c_f4.selectbox(
+        "Vendor Preset (Hints)",
+        options=preset_opts,
+        index=preset_opts.index(cur_preset) if cur_preset in preset_opts else 0,
+        format_func=lambda p: "Auto-Detect" if p == "auto" else str(VENDOR_PRESETS[p]["label"]),
+    )
+    if sel_preset != st.session_state.get("vendor_preset"):
+        st.session_state["vendor_preset"] = sel_preset
+        if not st.session_state.get("auto_map_locked"):
+            st.session_state["column_map"] = {}
+
+    if c_f5.button("Auto-Detect Headers & Columns", use_container_width=True):
+        st.session_state["auto_map_locked"] = False
+        if not is_excel:
+            st.session_state["delimiter"] = detect_delimiter(
+                st.session_state["data_bytes"], st.session_state["data_name"]
+            )
+        st.session_state["header_row"] = detect_header_row(
+            st.session_state["data_bytes"],
+            st.session_state["data_name"],
+            sheet_name=sheet_name,
+            delimiter=st.session_state["delimiter"],
+        )
+        st.session_state["column_map"] = {}
+        st.rerun()
+
+    raw_df = pd.DataFrame()
+    try:
+        raw_df = read_raw_table_bytes(
+            st.session_state["data_bytes"],
+            st.session_state["data_name"],
+            sheet_name=sheet_name,
+            header_row=int(st.session_state["header_row"]),
+            delimiter=st.session_state["delimiter"],
+            decimal=st.session_state["decimal"],
+        )
+    except Exception as exc:
+        st.error(f"Could not read table preview at header_row={st.session_state['header_row']}: {exc}")
+
+    if not raw_df.empty:
+        with st.expander("Preview Raw Table (first 8 rows)", expanded=False):
+            st.dataframe(raw_df.head(8), use_container_width=True, hide_index=True)
+
+        target_col_hint = (
+            st.session_state.get("custom_target_column", "d_custom")
+            if sel_sys == "custom"
+            else SYSTEM_CONFIGS[sel_sys].target_column
+        )
+        if not st.session_state.get("column_map"):
+            matched_preset, guessed = guess_column_map(
+                raw_df.columns.tolist(),
+                target_column=target_col_hint,
+                vendor_preset=st.session_state["vendor_preset"],
+            )
+            st.session_state["column_map"] = guessed
+            st.caption(f"Auto-matched columns using **{matched_preset}** preset (you can adjust any role below).")
+
+        st.divider()
+        st.subheader("C. Column Mapping & Sample Peak Selection")
+
+        raw_cols_opts: List[Optional[str]] = [None] + [str(c) for c in raw_df.columns]
+        updated_col_map: Dict[str, str] = {}
+        col_left, col_right = st.columns(2)
+        roles_order = list(ROLE_LABELS.keys())
+        for idx, role in enumerate(roles_order):
+            container = col_left if idx % 2 == 0 else col_right
+            cur_val = st.session_state["column_map"].get(role)
+            opt_idx = raw_cols_opts.index(cur_val) if cur_val in raw_cols_opts else 0
+            picked = container.selectbox(
+                ROLE_LABELS[role],
+                options=raw_cols_opts,
+                index=opt_idx,
+                format_func=lambda v: "— Not present / Unmapped —" if v is None else str(v),
+            )
+            if picked is not None:
+                updated_col_map[role] = str(picked)
+        st.session_state["column_map"] = updated_col_map
+
+        # Visual Peak Picker
+        mapped_peak_col = updated_col_map.get("peak_nr")
+        if mapped_peak_col and mapped_peak_col in raw_df.columns:
+            peak_summary = summarize_peak_candidates(
+                raw_df,
+                peak_col=mapped_peak_col,
+                amp_col=updated_col_map.get("amplitude"),
+                sample_col=updated_col_map.get("sample_name"),
+            )
+            if not peak_summary.empty:
+                st.markdown(f"**Peak / Component Candidates in `{mapped_peak_col}`:**")
+                st.dataframe(peak_summary, use_container_width=True, hide_index=True)
+
+            pf_modes = ["default", "values", "none"]
+            cur_pf_mode = (
+                st.session_state["peak_filter_mode"] if st.session_state["peak_filter_mode"] in pf_modes else "default"
+            )
+            sel_pf_mode = st.radio(
+                "Peak Filtering Mode",
+                options=pf_modes,
+                index=pf_modes.index(cur_pf_mode),
+                format_func=lambda m: {
+                    "default": "Use System Preset Default",
+                    "values": "Keep Specific Peak / Component Value(s)",
+                    "none": "No Peak Filter (Keep All Rows — 1 row per injection)",
+                }[m],
+                horizontal=True,
+            )
+            st.session_state["peak_filter_mode"] = sel_pf_mode
+
+            if sel_pf_mode == "values":
+                cand_values = peak_summary["value"].tolist()
+                cur_vals = [v for v in st.session_state.get("peak_filter_values", []) if v in cand_values]
+                if not cur_vals and cand_values:
+                    # Smart heuristic default: highest count or last gasbench peak
+                    cur_vals = [cand_values[-1] if sel_tech == "gasbench" else cand_values[0]]
+                picked_vals = st.multiselect(
+                    f"Select Target Peak(s) in `{mapped_peak_col}`",
+                    options=cand_values,
+                    default=cur_vals,
+                )
+                st.session_state["peak_filter_column"] = mapped_peak_col
+                st.session_state["peak_filter_values"] = list(picked_vals)
+        else:
+            st.session_state["peak_filter_mode"] = "none"
+            st.session_state["peak_filter_column"] = None
+            st.session_state["peak_filter_values"] = []
+            st.info("No Peak / Component column mapped — treating each row as one injection.")
+
+    st.divider()
+    st.subheader("D. In-House Working Standards & Save LabProfile (.toml)")
+    edited_stds_df = st.data_editor(
+        st.session_state["custom_standards_df"],
+        use_container_width=True,
+        num_rows="dynamic",
+        hide_index=True,
+        key="custom_stds_editor",
+    )
+    st.session_state["custom_standards_df"] = edited_stds_df
+
+    target_col_for_stds = (
+        st.session_state.get("custom_target_column", "d_custom").strip().lower()
+        if sel_sys == "custom"
+        else SYSTEM_CONFIGS[sel_sys].target_column
+    )
+    custom_stds_list = _df_to_standards(edited_stds_df, target_col_for_stds, st.session_state["scale"])
+
+    c_p1, c_p2, c_p3 = st.columns([1.4, 1.0, 1.2])
+    st.session_state["profile_lab_name"] = c_p1.text_input(
+        "Lab Name (for LabProfile export)", value=st.session_state["profile_lab_name"]
+    )
+    default_mp = (
+        st.session_state["profile_method_precision"]
+        if st.session_state["profile_method_precision"] is not None
+        else (SYSTEM_CONFIGS[sel_sys].method_precision if sel_sys in SYSTEM_CONFIGS else 0.15)
+    )
+    mp_input = float(
+        c_p2.number_input("Method Precision 1σ (‰)", min_value=0.0, value=float(default_mp), format="%.3f")
+    )
+    st.session_state["profile_method_precision"] = mp_input
+
+    export_profile = LabProfile(
+        name=st.session_state["profile_lab_name"].strip() or "My Isotope Laboratory",
+        default_blank_identifier=st.session_state.get("blank_identifier", "").strip() or None,
+        standards=list(custom_stds_list)
+        + (list(active_profile.standards) if active_profile and not custom_stds_list else []),
+        systems={
+            target_col_for_stds: SystemProfileOverride(
+                method_precision=mp_input,
+                blank_identifier=st.session_state.get("blank_identifier", "").strip() or None,
+                scale=st.session_state["scale"] or None,
+                technique=st.session_state["technique"],
+                header_row=int(st.session_state["header_row"]),
+                delimiter=st.session_state["delimiter"],
+                decimal=st.session_state["decimal"],
+                column_map=dict(st.session_state.get("column_map", {})),
+                peak_filter_mode=st.session_state["peak_filter_mode"],
+                peak_filter_column=st.session_state.get("peak_filter_column"),
+                peak_filter_values=list(st.session_state.get("peak_filter_values", [])),
+            )
+        },
+    )
+    c_p3.markdown("<br>", unsafe_allow_html=True)
+    c_p3.download_button(
+        "Download LabProfile (.toml)",
+        data=export_profile.to_toml().encode("utf-8"),
+        file_name=f"{target_col_for_stds}_lab_profile.toml",
+        mime="application/toml",
+        use_container_width=True,
+    )
+
+
+# --- Construct active SystemConfig from Tab 0 selections & load Batch ---
+ingestion_recipe_stub = RunRecipe(
+    system=st.session_state["system_key"],
+    sheet_name=sheet_name,
+    technique=st.session_state["technique"],
+    scale=st.session_state["scale"] or None,
+    custom_analyte_name=st.session_state.get("custom_analyte_name")
+    if st.session_state["system_key"] == "custom"
+    else None,
+    custom_target_column=st.session_state.get("custom_target_column")
+    if st.session_state["system_key"] == "custom"
+    else None,
+    custom_element_symbol=st.session_state.get("custom_element_symbol")
+    if st.session_state["system_key"] == "custom"
+    else None,
+    header_row=int(st.session_state["header_row"]),
+    delimiter=st.session_state["delimiter"],
+    decimal=st.session_state["decimal"],
+    column_map=dict(st.session_state.get("column_map", {})),
+    peak_filter_mode=st.session_state["peak_filter_mode"],
+    peak_filter_column=st.session_state.get("peak_filter_column"),
+    peak_filter_values=list(st.session_state.get("peak_filter_values", [])),
+)
+effective_config: SystemConfig = ingestion_recipe_stub.build_system_config()
+if st.session_state.get("profile_method_precision") is not None:
+    effective_config = replace(effective_config, method_precision=float(st.session_state["profile_method_precision"]))
+
+# Combine profile standards + Tab 0 custom standards without overriding Tab 0 config choices
+combined_custom_standards: List[ReferenceMaterial] = list(custom_stds_list)
+if active_profile is not None:
+    existing_names = {s.name.lower() for s in combined_custom_standards}
+    for ps in active_profile.standards:
+        if ps.name.lower() not in existing_names:
+            combined_custom_standards.append(ps)
+
+batch = None
+batch_load_error: Optional[str] = None
 try:
-    sys_cfg = SYSTEM_CONFIGS[st.session_state["system_key"]]
     batch = load_batch_from_bytes(
         st.session_state["data_bytes"],
         st.session_state["data_name"],
-        config=sys_cfg,
+        config=effective_config,
         sheet_name=sheet_name,
-        profile=active_profile,
+        profile=None,
+        header_row=int(st.session_state["header_row"]),
+        delimiter=st.session_state["delimiter"],
+        decimal=st.session_state["decimal"],
+        custom_standards=combined_custom_standards,
     )
+    if active_profile is not None:
+        batch.profile = active_profile
 except Exception as exc:
-    st.error(f"Could not read sequence '{st.session_state['data_name']}': {exc}")
+    batch_load_error = str(exc)
+
+if batch is None:
+    msg = (
+        f"Cannot load sequence into analytical pipeline yet: {batch_load_error}. "
+        "Open **0. Method & Import** to verify Header Row, Delimiter, and Column Mapping (`Sample Name` and `Raw δ`)."
+    )
+    for t in (tab_triage, tab_corr, tab_cal, tab_res, tab_export):
+        with t:
+            st.error(msg)
     st.stop()
+
+assert batch is not None
 
 # Re-apply current exclusions so triage & cues reflect analyst selections immediately
 if st.session_state.get("exclude_first_k"):
@@ -209,16 +718,6 @@ if st.session_state.get("excluded_rows"):
 detected_stds = detect_known_standards(batch)
 all_sample_names = sorted(batch.replicates["sample_name"].dropna().astype(str).unique().tolist())
 standard_options = sorted(dict.fromkeys(detected_stds + all_sample_names))
-
-tab_triage, tab_corr, tab_cal, tab_res, tab_export = st.tabs(
-    [
-        "1. Triage & Exclusions",
-        "2. Pre-Calibration Corrections",
-        "3. Calibration & QA/QC",
-        "4. Results & Uncertainty",
-        "5. Export & Recipe",
-    ]
-)
 
 # === TAB 1: TRIAGE & EXCLUSIONS ===
 with tab_triage:
@@ -286,9 +785,10 @@ with tab_triage:
 
 # === TAB 2: PRE-CALIBRATION CORRECTIONS ===
 with tab_corr:
-    st.markdown(
-        "Stages always execute in canonical CF-IRMS order (`Memory → Blank → Linearity → Drift`). "
-        "Each card evaluates the live data and advises whether the correction is warranted."
+    typical_list = ", ".join(CFIRMS_TECHNIQUES[st.session_state["technique"]]["typical_cues"])
+    st.info(
+        f"Active technique: **{CFIRMS_TECHNIQUES[st.session_state['technique']]['label']}** — "
+        f"typical stages: `{typical_list}`. Stages execute in canonical order (`Memory → Blank → Linearity → Drift`)."
     )
 
     # 0b. Memory
@@ -538,6 +1038,24 @@ with tab_cal:
         strategy=st.session_state["strategy"],
         use_method_precision=bool(st.session_state["use_method_precision"]),
         elemental_enabled=bool(st.session_state["elemental_enabled"]),
+        technique=st.session_state["technique"],
+        scale=st.session_state["scale"] or None,
+        custom_analyte_name=(
+            st.session_state.get("custom_analyte_name") if st.session_state["system_key"] == "custom" else None
+        ),
+        custom_target_column=(
+            st.session_state.get("custom_target_column") if st.session_state["system_key"] == "custom" else None
+        ),
+        custom_element_symbol=(
+            st.session_state.get("custom_element_symbol") if st.session_state["system_key"] == "custom" else None
+        ),
+        header_row=int(st.session_state["header_row"]),
+        delimiter=st.session_state["delimiter"],
+        decimal=st.session_state["decimal"],
+        column_map=dict(st.session_state.get("column_map", {})),
+        peak_filter_mode=st.session_state["peak_filter_mode"],
+        peak_filter_column=st.session_state.get("peak_filter_column"),
+        peak_filter_values=list(st.session_state.get("peak_filter_values", [])),
         notes=st.session_state.get("notes", ""),
     )
 
@@ -584,7 +1102,9 @@ with tab_res:
         rep_df = batch.get_report(round_decimals=3).copy()
         if "eff_dof" in rep_df.columns:
             rep_df["eff_dof"] = rep_df["eff_dof"].apply(lambda v: "∞" if pd.notna(v) and np.isinf(float(v)) else v)
-        st.subheader("Calibrated Sample Results (k=1 u_c and Welch-Satterthwaite Expanded U)")
+        st.subheader(
+            f"Calibrated Sample Results ({batch.config.scale or 'Custom Scale'} — k=1 u_c and Welch-Satterthwaite Expanded U)"
+        )
         st.dataframe(rep_df, use_container_width=True)
 
         st.plotly_chart(build_uncertainty_budget_figure(batch), use_container_width=True)
@@ -627,7 +1147,7 @@ with tab_export:
 
     if processed_ok:
         offline_html = st.checkbox("Embed offline Plotly JS inside HTML report", value=True)
-        lab_label = active_profile.name if active_profile else None
+        lab_label = active_profile.name if active_profile else st.session_state["profile_lab_name"]
         c_e2.download_button(
             "Download ISO 17025 Excel (.xlsx)",
             data=export_excel_bytes(batch),

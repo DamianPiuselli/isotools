@@ -2,18 +2,37 @@
 TOML-based laboratory profile loader and SystemConfig override helpers.
 """
 
+import json
 import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 from ..config import SystemConfig, make_peak_filter
 from ..models import ReferenceMaterial
+from ..standards import scales_compatible
+from .ingestion import IngestionSpec, build_config_from_ingestion
 
 if sys.version_info >= (3, 11):
     import tomllib
 else:
     import tomli as tomllib
+
+
+def _toml_literal(value: Any) -> str:
+    """Formats a Python scalar or list as a TOML literal."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, str):
+        return json.dumps(value)
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(_toml_literal(item) for item in value) + "]"
+    raise TypeError(f"Unsupported TOML value type: {type(value).__name__}")
+
+
+_VALID_PEAK_FILTER_MODES = ("default", "none", "values")
 
 
 @dataclass
@@ -27,12 +46,27 @@ class SystemProfileOverride:
     blank_identifier: Optional[str] = None
     absolute_range: Optional[Tuple[float, float]] = None
     amplitude_column: Optional[str] = None
+    scale: Optional[str] = None
+    technique: Optional[str] = None
+    header_row: Optional[int] = None
+    delimiter: Optional[str] = None
+    decimal: Optional[str] = None
+    column_map: Optional[Dict[str, str]] = None
+    peak_filter_mode: Optional[Literal["default", "none", "values"]] = None
+    peak_filter_column: Optional[str] = None
+    peak_filter_values: Optional[List[Union[int, float, str]]] = None
 
     def __post_init__(self) -> None:
         if self.method_precision is not None and self.method_precision < 0:
             raise ValueError(f"method_precision cannot be negative (got {self.method_precision}).")
         if self.sample_peak_nr is not None and self.sample_peak_nr < 1:
             raise ValueError(f"sample_peak_nr must be >= 1 (got {self.sample_peak_nr}).")
+        if self.header_row is not None and self.header_row < 0:
+            raise ValueError(f"header_row cannot be negative (got {self.header_row}).")
+        if self.peak_filter_mode is not None and self.peak_filter_mode not in _VALID_PEAK_FILTER_MODES:
+            raise ValueError(
+                f"Invalid peak_filter_mode '{self.peak_filter_mode}'. Expected one of {_VALID_PEAK_FILTER_MODES}."
+            )
         if self.absolute_range is not None:
             if len(self.absolute_range) != 2 or self.absolute_range[0] >= self.absolute_range[1]:
                 raise ValueError(
@@ -106,6 +140,29 @@ class LabProfile:
             amp_col_raw = sys_cfg.get("amplitude_column")
             mp_raw = sys_cfg.get("method_precision")
             peak_raw = sys_cfg.get("sample_peak_nr")
+            scale_raw = sys_cfg.get("scale")
+            tech_raw = sys_cfg.get("technique")
+            hdr_raw = sys_cfg.get("header_row")
+            delim_raw = sys_cfg.get("delimiter")
+            dec_raw = sys_cfg.get("decimal")
+            col_map_raw = sys_cfg.get("column_map")
+            pf_mode_raw = sys_cfg.get("peak_filter_mode")
+            pf_col_raw = sys_cfg.get("peak_filter_column")
+            pf_vals_raw = sys_cfg.get("peak_filter_values")
+
+            col_map: Optional[Dict[str, str]] = None
+            if col_map_raw is not None:
+                if not isinstance(col_map_raw, dict):
+                    raise ValueError(f"System '[systems.{sys_key}].column_map' must be a table.")
+                col_map = {str(k).strip(): str(v).strip() for k, v in col_map_raw.items() if str(v).strip()}
+
+            pf_vals: Optional[List[Union[int, float, str]]] = None
+            if pf_vals_raw is not None:
+                if not isinstance(pf_vals_raw, (list, tuple)):
+                    raise ValueError(f"System '[systems.{sys_key}].peak_filter_values' must be a list.")
+                pf_vals = [
+                    v if isinstance(v, (int, float)) and not isinstance(v, bool) else str(v) for v in pf_vals_raw
+                ]
 
             systems[str(sys_key).strip().lower()] = SystemProfileOverride(
                 method_precision=float(mp_raw) if mp_raw is not None else None,
@@ -113,6 +170,15 @@ class LabProfile:
                 blank_identifier=str(blank_id_raw).strip() if blank_id_raw is not None else None,
                 absolute_range=abs_range,
                 amplitude_column=str(amp_col_raw).strip() if amp_col_raw is not None else None,
+                scale=str(scale_raw).strip() if scale_raw is not None else None,
+                technique=str(tech_raw).strip().lower() if tech_raw is not None else None,
+                header_row=int(hdr_raw) if hdr_raw is not None else None,
+                delimiter=str(delim_raw) if delim_raw is not None else None,
+                decimal=str(dec_raw) if dec_raw is not None else None,
+                column_map=col_map,
+                peak_filter_mode=str(pf_mode_raw).strip().lower() if pf_mode_raw is not None else None,  # type: ignore[arg-type]
+                peak_filter_column=str(pf_col_raw).strip() if pf_col_raw is not None else None,
+                peak_filter_values=pf_vals,
             )
 
         standards: List[ReferenceMaterial] = []
@@ -205,6 +271,26 @@ class LabProfile:
         if override is None:
             return replace(config)
 
+        base_cfg = replace(config)
+        if override.column_map is not None or override.peak_filter_mode is not None:
+            spec = IngestionSpec(
+                technique=override.technique or "ea_irms",
+                scale=override.scale,
+                header_row=override.header_row if override.header_row is not None else 0,
+                delimiter=override.delimiter,
+                decimal=override.decimal or ".",
+                column_map=dict(override.column_map or {}),
+                peak_filter_mode=override.peak_filter_mode or "default",
+                peak_filter_column=override.peak_filter_column,
+                peak_filter_values=list(override.peak_filter_values or []),
+            )
+            base_cfg = build_config_from_ingestion(
+                base_cfg,
+                spec,
+                method_precision=override.method_precision,
+                absolute_range=override.absolute_range,
+            )
+
         updates: Dict[str, Any] = {}
         if override.method_precision is not None:
             updates["method_precision"] = override.method_precision
@@ -212,11 +298,13 @@ class LabProfile:
             updates["absolute_range"] = override.absolute_range
         if override.amplitude_column is not None:
             updates["amplitude_column"] = override.amplitude_column
-        if override.sample_peak_nr is not None:
+        if override.scale is not None:
+            updates["scale"] = override.scale
+        if override.sample_peak_nr is not None and override.peak_filter_mode in (None, "default"):
             updates["sample_peak_nr"] = override.sample_peak_nr
             updates["filter_func"] = make_peak_filter(override.sample_peak_nr)
 
-        return replace(config, **updates)
+        return replace(base_cfg, **updates) if updates else base_cfg
 
     def get_blank_identifier(self, target_column: Optional[Union[str, SystemConfig]] = None) -> Optional[str]:
         """Returns system-specific blank identifier if configured, else default_blank_identifier."""
@@ -230,8 +318,91 @@ class LabProfile:
                 return override.blank_identifier
         return self.default_blank_identifier
 
-    def get_standards(self, target_column: Optional[str] = None) -> List[ReferenceMaterial]:
-        """Returns profile working standards, optionally filtered by target_column."""
-        if target_column is None:
-            return list(self.standards)
-        return [s for s in self.standards if not s.target_column or s.target_column == target_column]
+    def get_standards(
+        self,
+        target_column: Optional[str] = None,
+        scale: Optional[str] = None,
+    ) -> List[ReferenceMaterial]:
+        """Returns profile working standards, optionally filtered by target_column and/or scale."""
+        return [
+            s
+            for s in self.standards
+            if (target_column is None or not s.target_column or s.target_column == target_column)
+            and scales_compatible(s.scale, scale)
+        ]
+
+    def to_toml(self) -> str:
+        """Serializes this LabProfile to a human-readable TOML document."""
+        lines: List[str] = ["[lab]"]
+        lines.append(f"name = {_toml_literal(self.name)}")
+        if self.short_name:
+            lines.append(f"short_name = {_toml_literal(self.short_name)}")
+        if self.default_blank_identifier:
+            lines.append(f"default_blank_identifier = {_toml_literal(self.default_blank_identifier)}")
+        if self.logo_path:
+            lines.append(f"logo_path = {_toml_literal(self.logo_path)}")
+
+        for sys_key, ov in self.systems.items():
+            lines.extend(["", f"[systems.{sys_key}]"])
+            if ov.technique is not None:
+                lines.append(f"technique = {_toml_literal(ov.technique)}")
+            if ov.scale is not None:
+                lines.append(f"scale = {_toml_literal(ov.scale)}")
+            if ov.method_precision is not None:
+                lines.append(f"method_precision = {_toml_literal(float(ov.method_precision))}")
+            if ov.sample_peak_nr is not None:
+                lines.append(f"sample_peak_nr = {_toml_literal(int(ov.sample_peak_nr))}")
+            if ov.blank_identifier is not None:
+                lines.append(f"blank_identifier = {_toml_literal(ov.blank_identifier)}")
+            if ov.absolute_range is not None:
+                lines.append(
+                    f"absolute_range = {_toml_literal([float(ov.absolute_range[0]), float(ov.absolute_range[1])])}"
+                )
+            if ov.amplitude_column is not None:
+                lines.append(f"amplitude_column = {_toml_literal(ov.amplitude_column)}")
+            if ov.header_row is not None and ov.header_row != 0:
+                lines.append(f"header_row = {_toml_literal(int(ov.header_row))}")
+            if ov.delimiter is not None:
+                lines.append(f"delimiter = {_toml_literal(ov.delimiter)}")
+            if ov.decimal is not None and ov.decimal != ".":
+                lines.append(f"decimal = {_toml_literal(ov.decimal)}")
+            if ov.peak_filter_mode is not None and ov.peak_filter_mode != "default":
+                lines.append(f"peak_filter_mode = {_toml_literal(ov.peak_filter_mode)}")
+            if ov.peak_filter_column is not None:
+                lines.append(f"peak_filter_column = {_toml_literal(ov.peak_filter_column)}")
+            if ov.peak_filter_values:
+                lines.append(f"peak_filter_values = {_toml_literal(list(ov.peak_filter_values))}")
+            if ov.column_map:
+                lines.extend(["", f"[systems.{sys_key}.column_map]"])
+                for role, raw_col in ov.column_map.items():
+                    lines.append(f"{role} = {_toml_literal(raw_col)}")
+
+        for std in self.standards:
+            lines.extend(["", "[[standards]]"])
+            lines.append(f"name = {_toml_literal(std.name)}")
+            lines.append(f"d_true = {_toml_literal(float(std.d_true))}")
+            lines.append(f"u_true = {_toml_literal(float(std.u_true))}")
+            if std.aliases:
+                lines.append(f"aliases = {_toml_literal(list(std.aliases))}")
+            if std.target_column:
+                lines.append(f"target_column = {_toml_literal(std.target_column)}")
+            if std.mass_fraction is not None:
+                lines.append(f"mass_fraction = {_toml_literal(float(std.mass_fraction))}")
+            if std.u_mass_fraction != 0.0:
+                lines.append(f"u_mass_fraction = {_toml_literal(float(std.u_mass_fraction))}")
+            if std.category:
+                lines.append(f"category = {_toml_literal(std.category)}")
+            if std.matrix:
+                lines.append(f"matrix = {_toml_literal(std.matrix)}")
+            if std.scale:
+                lines.append(f"scale = {_toml_literal(std.scale)}")
+            if std.citation:
+                lines.append(f"citation = {_toml_literal(std.citation)}")
+            if std.lot:
+                lines.append(f"lot = {_toml_literal(std.lot)}")
+
+        return "\n".join(lines) + "\n"
+
+    def save_toml(self, filepath: Union[str, Path]) -> None:
+        """Writes this LabProfile to a TOML file."""
+        Path(filepath).write_text(self.to_toml(), encoding="utf-8")

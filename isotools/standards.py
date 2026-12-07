@@ -391,6 +391,43 @@ USGS48_O = ReferenceMaterial(
     citation="USGS RSIL Report of Investigation (USGS48)",
 )
 
+# Carbonate 18O standards on the VPDB scale
+NBS19_O = ReferenceMaterial(
+    name="NBS19_O",
+    d_true=-2.20,
+    u_true=0.0,  # Exact VPDB scale-defining primary anchor by definition
+    aliases=["NBS19", "NBS-19", "NIST8544", "TS-limestone"],
+    target_column="d18o",
+    category="primary",
+    matrix="calcium carbonate",
+    scale="VPDB",
+    citation="Coplen (1994); IUPAC VPDB Scale Definition",
+)
+
+IAEA603_O = ReferenceMaterial(
+    name="IAEA-603_O",
+    d_true=-2.37,
+    u_true=0.04,
+    aliases=["IAEA-603", "IAEA603", "Calcite IAEA-603"],
+    target_column="d18o",
+    category="secondary",
+    matrix="calcite",
+    scale="VPDB",
+    citation="Assonov et al. (2020); IAEA-603 Reference Sheet",
+)
+
+NBS18_O = ReferenceMaterial(
+    name="NBS18_O",
+    d_true=-23.2,
+    u_true=0.1,
+    aliases=["NBS18", "NBS-18", "NIST8543", "Carbonatite"],
+    target_column="d18o",
+    category="secondary",
+    matrix="carbonatite",
+    scale="VPDB",
+    citation="Coplen et al. (2006); NIST RM 8543",
+)
+
 # =============================================================================
 # 4. CARBON STANDARDS (d13c vs. VPDB)
 # =============================================================================
@@ -567,6 +604,19 @@ IAEA601_C = ReferenceMaterial(
     matrix="benzoic acid",
     scale="VPDB",
     citation="IAEA-601 Reference Sheet (information value for d13C)",
+)
+
+# Legacy two-point VPDB-LSVEC scale anchor (discontinued for d13C by IUPAC/IAEA in 2017)
+LSVEC_C = ReferenceMaterial(
+    name="LSVEC",
+    d_true=-46.6,
+    u_true=0.0,  # Exact defined value on the legacy VPDB-LSVEC scale
+    aliases=["L-SVEC", "NIST8545", "IAEA-LSVEC"],
+    target_column="d13c",
+    category="primary",
+    matrix="lithium carbonate",
+    scale="VPDB-LSVEC",
+    citation="Coplen et al. (2006); legacy VPDB-LSVEC scale (discontinued for d13C by IUPAC/IAEA in 2017 due to CO2 drift)",
 )
 
 # =============================================================================
@@ -833,6 +883,10 @@ INTERNATIONAL_STANDARDS: List[ReferenceMaterial] = [
     USGS46_O,
     USGS47_O,
     USGS48_O,
+    # Carbonate 18O (VPDB)
+    NBS19_O,
+    IAEA603_O,
+    NBS18_O,
     # Carbon 13C
     NIST8541,
     SRM1649A,
@@ -847,6 +901,7 @@ INTERNATIONAL_STANDARDS: List[ReferenceMaterial] = [
     USGS62_C,
     USGS63_C,
     IAEA601_C,
+    LSVEC_C,
     # Sulfur 34S
     IAEA_S1,
     IAEA_S2,
@@ -892,14 +947,35 @@ def register_standard(standard: ReferenceMaterial) -> None:
     DEFAULT_STANDARDS.insert(0, standard)
 
 
+def scales_compatible(std_scale: Optional[str], requested_scale: Optional[str]) -> bool:
+    """
+    Returns True if a reference material's scale is compatible with the requested measurement scale.
+    """
+    if not std_scale or not requested_scale:
+        return True
+    s_std = std_scale.strip().upper()
+    s_req = requested_scale.strip().upper()
+    if not s_std or not s_req:
+        return True
+    if s_std == s_req:
+        return True
+    # VPDB-certified materials (NBS19, USGS40, etc.) remain valid anchors on legacy VPDB-LSVEC.
+    if s_req == "VPDB-LSVEC" and s_std == "VPDB":
+        return True
+    return False
+
+
 def _match_in_registry(
     name: str,
     registry: List[ReferenceMaterial],
     target_column: Optional[str],
+    scale: Optional[str] = None,
 ) -> Optional[ReferenceMaterial]:
     for std in registry:
         if std.matches(name):
-            if target_column is None or not std.target_column or std.target_column == target_column:
+            if (
+                target_column is None or not std.target_column or std.target_column == target_column
+            ) and scales_compatible(std.scale, scale):
                 return std
     return None
 
@@ -909,20 +985,22 @@ def get_standard(
     target_column: Optional[str] = None,
     custom_standards: Optional[list] = None,
     include_deprecated: bool = True,
+    scale: Optional[str] = None,
 ) -> Optional[ReferenceMaterial]:
     """
     Attempts to find a ReferenceMaterial object matching the given name.
     Checks custom_standards first (if provided), then DEFAULT_STANDARDS (international RMs),
     and finally deprecated legacy lab working standards when include_deprecated=True.
+    When `scale` is provided, only standards with a compatible reference scale match.
     Returns None if no match is found.
     """
     registry = list(custom_standards or []) + DEFAULT_STANDARDS
-    match = _match_in_registry(name, registry, target_column)
+    match = _match_in_registry(name, registry, target_column, scale=scale)
     if match is not None:
         return match
 
     if include_deprecated:
-        legacy_match = _match_in_registry(name, _DEPRECATED_STANDARDS_LIST, target_column)
+        legacy_match = _match_in_registry(name, _DEPRECATED_STANDARDS_LIST, target_column, scale=scale)
         if legacy_match is not None:
             warnings.warn(
                 f"Resolving lab working standard '{name}' ({legacy_match.name}) from built-in "

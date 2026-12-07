@@ -47,7 +47,7 @@ uv sync --dev
 
 ## Interactive Workbench (No Programming Required)
 
-For IRMS analysts who prefer an interactive point-and-click workflow (triage alerts, exclude injections with checkboxes, inspect contextual action cues for memory/blank/linearity/drift, calibrate, and export Excel/HTML + reproducible `recipe.toml`):
+For IRMS analysts who prefer an interactive point-and-click workflow (choose CF-IRMS technique, isotope system, and reference scale; map arbitrary Excel/CSV/TSV columns and pick target sample peaks visually; define in-house working standards and export `LabProfile.toml`; triage alerts, inspect contextual action cues for memory/blank/linearity/drift, calibrate, and export Excel/HTML + reproducible `recipe.toml`):
 
 - **Zero-install in-browser mode (WebAssembly / `stlite`):** Deployable via GitHub Pages (`.github/workflows/pages.yml`); all processing runs 100% locally inside the analyst's browser.
 - **Local offline launcher:**

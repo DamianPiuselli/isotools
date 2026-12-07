@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Union
 
-from ..config import CARBON_13C, NITROGEN, SULFUR_34S, WATER_H, WATER_O, SystemConfig
+from ..config import CARBON_13C, CARBONATE_O, NITROGEN, SULFUR_34S, WATER_H, WATER_O, SystemConfig
 from ..pipeline.blank import BlankStage, IndirectBlankStage
 from ..pipeline.drift import BracketingDriftStage, DriftStage, QuadraticDriftStage
 from ..pipeline.linearity import LinearityStage
@@ -16,6 +16,7 @@ from ..pipeline.memory import MemoryStage
 from ..strategies.abstract import CalibrationStrategy
 from ..strategies.normalization import MultiPointLinear, SinglePointOffset, TwoPointLinear
 from ..strategies.weighted import WeightedLinear, YorkLinear
+from .ingestion import IngestionSpec, build_config_from_ingestion
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -107,12 +108,27 @@ class RunRecipe:  # pylint: disable=too-many-instance-attributes
     elemental_enabled: bool = False
     elemental_area_column: Optional[str] = None
 
+    technique: str = "ea_irms"
+    scale: Optional[str] = None
+    custom_analyte_name: Optional[str] = None
+    custom_target_column: Optional[str] = None
+    custom_element_symbol: Optional[str] = None
+    header_row: int = 0
+    delimiter: Optional[str] = None
+    decimal: str = "."
+    column_map: Dict[str, str] = field(default_factory=dict)
+    peak_filter_mode: Literal["default", "none", "values"] = "default"
+    peak_filter_column: Optional[str] = None
+    peak_filter_values: List[Union[int, float, str]] = field(default_factory=list)
+
     notes: str = ""
 
     def __post_init__(self) -> None:
         self.system = self.system.strip().lower()
-        if self.system not in SYSTEM_CONFIGS:
-            raise ValueError(f"Unknown isotope system '{self.system}'. Expected one of {sorted(SYSTEM_CONFIGS)}.")
+        if self.system not in SYSTEM_CONFIGS and self.system != "custom":
+            raise ValueError(
+                f"Unknown isotope system '{self.system}'. Expected one of {sorted(list(SYSTEM_CONFIGS) + ['custom'])}."
+            )
         if self.blank_mode not in _VALID_BLANK_MODES:
             raise ValueError(f"Invalid blank_mode '{self.blank_mode}'. Expected one of {_VALID_BLANK_MODES}.")
         if self.linearity_mode not in _VALID_LINEARITY_MODES:
@@ -123,6 +139,12 @@ class RunRecipe:  # pylint: disable=too-many-instance-attributes
             raise ValueError(f"Invalid drift_method '{self.drift_method}'. Expected one of {_VALID_DRIFT_METHODS}.")
         if self.strategy not in STRATEGY_REGISTRY:
             raise ValueError(f"Unknown strategy '{self.strategy}'. Expected one of {sorted(STRATEGY_REGISTRY)}.")
+        if self.peak_filter_mode not in ("default", "none", "values"):
+            raise ValueError(
+                f"Invalid peak_filter_mode '{self.peak_filter_mode}'. Expected 'default', 'none', or 'values'."
+            )
+        if self.header_row < 0:
+            raise ValueError(f"header_row cannot be negative (got {self.header_row}).")
         if self.exclude_first_k is not None and self.exclude_first_k < 1:
             raise ValueError(f"exclude_first_k must be >= 1 (got {self.exclude_first_k}).")
         if self.memory_max_injections < 1:
@@ -130,8 +152,45 @@ class RunRecipe:  # pylint: disable=too-many-instance-attributes
         self.excluded_rows = sorted({int(r) for r in self.excluded_rows})
 
     def get_system_config(self) -> SystemConfig:
-        """Returns the built-in SystemConfig matching `self.system`."""
+        """Returns the built-in SystemConfig matching `self.system` (or builds custom)."""
+        if self.system == "custom":
+            return self.build_system_config()
         return SYSTEM_CONFIGS[self.system]
+
+    def build_system_config(self) -> SystemConfig:
+        """Builds a complete `SystemConfig` applying technique, scale, column_map, and peak filters."""
+        if self.system == "custom":
+            base_cfg = SystemConfig(
+                name=self.custom_analyte_name or "Custom Isotope",
+                target_column=(self.custom_target_column or "d_custom").strip().lower(),
+                column_mapping={},
+                scale=self.scale or "",
+                element_symbol=self.custom_element_symbol or "",
+            )
+        elif self.system == "d18o" and (self.scale or "").strip().upper() == "VPDB":
+            base_cfg = CARBONATE_O
+        else:
+            base_cfg = SYSTEM_CONFIGS[self.system]
+
+        spec = IngestionSpec(
+            technique=self.technique,
+            scale=self.scale,
+            sheet_name=self.sheet_name,
+            header_row=self.header_row,
+            delimiter=self.delimiter,
+            decimal=self.decimal,
+            column_map=dict(self.column_map),
+            peak_filter_mode=self.peak_filter_mode,
+            peak_filter_column=self.peak_filter_column,
+            peak_filter_values=list(self.peak_filter_values),
+        )
+        return build_config_from_ingestion(
+            base_cfg,
+            spec,
+            custom_name=self.custom_analyte_name if self.system == "custom" else None,
+            custom_target_column=self.custom_target_column if self.system == "custom" else None,
+            custom_element_symbol=self.custom_element_symbol if self.system == "custom" else None,
+        )
 
     def build_strategy(self) -> CalibrationStrategy:
         """Instantiates the CalibrationStrategy named by `self.strategy`."""
@@ -202,6 +261,48 @@ class RunRecipe:  # pylint: disable=too-many-instance-attributes
         if self.elemental_area_column is not None:
             lines.append(f"area_column = {_toml_val(self.elemental_area_column)}")
 
+        has_ingestion = (
+            self.technique != "ea_irms"
+            or self.scale is not None
+            or self.custom_analyte_name is not None
+            or self.custom_target_column is not None
+            or self.custom_element_symbol is not None
+            or self.header_row != 0
+            or self.delimiter is not None
+            or self.decimal != "."
+            or bool(self.column_map)
+            or self.peak_filter_mode != "default"
+            or self.peak_filter_column is not None
+            or bool(self.peak_filter_values)
+        )
+        if has_ingestion:
+            lines.extend(["", "[ingestion]"])
+            lines.append(f"technique = {_toml_val(self.technique)}")
+            if self.scale is not None:
+                lines.append(f"scale = {_toml_val(self.scale)}")
+            if self.custom_analyte_name is not None:
+                lines.append(f"custom_analyte_name = {_toml_val(self.custom_analyte_name)}")
+            if self.custom_target_column is not None:
+                lines.append(f"custom_target_column = {_toml_val(self.custom_target_column)}")
+            if self.custom_element_symbol is not None:
+                lines.append(f"custom_element_symbol = {_toml_val(self.custom_element_symbol)}")
+            if self.header_row != 0:
+                lines.append(f"header_row = {_toml_val(int(self.header_row))}")
+            if self.delimiter is not None:
+                lines.append(f"delimiter = {_toml_val(self.delimiter)}")
+            if self.decimal != ".":
+                lines.append(f"decimal = {_toml_val(self.decimal)}")
+            if self.peak_filter_mode != "default":
+                lines.append(f"peak_filter_mode = {_toml_val(self.peak_filter_mode)}")
+            if self.peak_filter_column is not None:
+                lines.append(f"peak_filter_column = {_toml_val(self.peak_filter_column)}")
+            if self.peak_filter_values:
+                lines.append(f"peak_filter_values = {_toml_val(list(self.peak_filter_values))}")
+            if self.column_map:
+                lines.extend(["", "[ingestion.column_map]"])
+                for role, raw_col in self.column_map.items():
+                    lines.append(f"{role} = {_toml_val(raw_col)}")
+
         return "\n".join(lines) + "\n"
 
     def save_toml(self, filepath: Union[str, Path]) -> None:
@@ -224,6 +325,17 @@ class RunRecipe:  # pylint: disable=too-many-instance-attributes
         drf = raw.get("drift", {})
         cal = raw.get("calibration", {})
         elm = raw.get("elemental", {})
+        ing = raw.get("ingestion", {})
+        ing_col_map_raw = ing.get("column_map", {}) if isinstance(ing, dict) else {}
+        ing_col_map = (
+            {str(k).strip(): str(v).strip() for k, v in ing_col_map_raw.items() if str(v).strip()}
+            if isinstance(ing_col_map_raw, dict)
+            else {}
+        )
+        pf_vals_raw = ing.get("peak_filter_values", []) if isinstance(ing, dict) else []
+        pf_vals = [
+            v if isinstance(v, (int, float)) and not isinstance(v, bool) else str(v) for v in (pf_vals_raw or [])
+        ]
 
         coeffs_raw = mem.get("coefficients")
         coeffs = [float(c) for c in coeffs_raw] if coeffs_raw is not None else None
@@ -261,6 +373,22 @@ class RunRecipe:  # pylint: disable=too-many-instance-attributes
             use_method_precision=bool(cal.get("use_method_precision", False)),
             elemental_enabled=bool(elm.get("enabled", False)),
             elemental_area_column=str(elm["area_column"]) if elm.get("area_column") is not None else None,
+            technique=str(ing.get("technique", "ea_irms")),
+            scale=str(ing["scale"]) if ing.get("scale") is not None else None,
+            custom_analyte_name=str(ing["custom_analyte_name"]) if ing.get("custom_analyte_name") is not None else None,
+            custom_target_column=(
+                str(ing["custom_target_column"]) if ing.get("custom_target_column") is not None else None
+            ),
+            custom_element_symbol=(
+                str(ing["custom_element_symbol"]) if ing.get("custom_element_symbol") is not None else None
+            ),
+            header_row=int(ing.get("header_row", 0)),
+            delimiter=str(ing["delimiter"]) if ing.get("delimiter") is not None else None,
+            decimal=str(ing.get("decimal", ".")),
+            column_map=ing_col_map,
+            peak_filter_mode=str(ing.get("peak_filter_mode", "default")),  # type: ignore[arg-type]
+            peak_filter_column=str(ing["peak_filter_column"]) if ing.get("peak_filter_column") is not None else None,
+            peak_filter_values=pf_vals,
         )
 
     @classmethod

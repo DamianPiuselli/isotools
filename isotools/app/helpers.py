@@ -15,6 +15,7 @@ from scipy import stats as sp_stats
 
 from ..config import SystemConfig
 from ..core import Batch
+from ..models import ReferenceMaterial
 from ..pipeline.blank import BlankStage
 from ..pipeline.memory import MemoryStage
 from ..profiles.profile import LabProfile
@@ -22,11 +23,12 @@ from ..profiles.recipe import RunRecipe
 from ..standards import get_standard
 
 SYSTEM_LABELS: Dict[str, str] = {
-    "d15n": "Nitrogen (δ15N vs. AIR-N2)",
-    "d13c": "Carbon (δ13C vs. VPDB)",
-    "d2h": "Water (δ2H vs. VSMOW-SLAP)",
-    "d18o": "Water (δ18O vs. VSMOW-SLAP)",
-    "d34s": "Sulfur (δ34S vs. VCDT)",
+    "d15n": "Nitrogen (δ15N)",
+    "d13c": "Carbon (δ13C)",
+    "d2h": "Hydrogen (δ2H)",
+    "d18o": "Oxygen (δ18O)",
+    "d34s": "Sulfur (δ34S)",
+    "custom": "Custom Analyte…",
 }
 
 
@@ -45,13 +47,27 @@ def load_batch_from_bytes(
     config: SystemConfig,
     sheet_name: Union[int, str] = 0,
     profile: Optional[LabProfile] = None,
+    *,
+    header_row: int = 0,
+    delimiter: Optional[str] = None,
+    decimal: str = ".",
+    custom_standards: Optional[List[ReferenceMaterial]] = None,
 ) -> Batch:
     """Loads a Batch from raw uploaded file bytes while preserving the original filename."""
     safe_name = Path(filename).name or "sequence.csv"
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp_path = Path(tmpdir) / safe_name
         tmp_path.write_bytes(data)
-        batch = Batch(str(tmp_path), config, sheet_name=sheet_name, profile=profile)
+        batch = Batch(
+            str(tmp_path),
+            config,
+            sheet_name=sheet_name,
+            custom_standards=custom_standards,
+            profile=profile,
+            header_row=header_row,
+            delimiter=delimiter,
+            decimal=decimal,
+        )
     batch.filepath = safe_name
     return batch
 
@@ -59,10 +75,11 @@ def load_batch_from_bytes(
 def detect_known_standards(batch: Batch) -> List[str]:
     """
     Scans `batch.replicates['sample_name']` and returns deduplicated canonical names
-    matching certified international RMs or profile/custom standards.
+    matching certified international RMs (on a compatible scale) or profile/custom standards.
     """
     if "sample_name" not in batch.replicates.columns:
         return []
+    active_scale = batch.config.scale.strip() if getattr(batch.config, "scale", "") else None
     found: List[str] = []
     seen: set[str] = set()
     for raw_name in batch.replicates["sample_name"].dropna().astype(str).unique():
@@ -71,6 +88,7 @@ def detect_known_standards(batch: Batch) -> List[str]:
             target_column=batch.config.target_column,
             custom_standards=batch.custom_standards,
             include_deprecated=False,
+            scale=active_scale,
         )
         if std is not None and std.name not in seen:
             seen.add(std.name)
@@ -79,7 +97,7 @@ def detect_known_standards(batch: Batch) -> List[str]:
 
 
 def build_demo_sequence_bytes(
-    demo_key: Literal["nitrogen_ea", "water_o18"] = "nitrogen_ea",
+    demo_key: Literal["nitrogen_ea", "water_o18", "carbonate_gasbench"] = "nitrogen_ea",
 ) -> Tuple[str, bytes, RunRecipe]:
     """
     Builds a realistic in-memory demo sequence CSV plus a suggested RunRecipe
@@ -191,6 +209,8 @@ def build_demo_sequence_bytes(
         csv_bytes = pd.DataFrame(records).to_csv(index=False).encode("utf-8")
         recipe = RunRecipe(
             system="d18o",
+            technique="tcea_irms",
+            scale="VSMOW-SLAP",
             exclude_first_k=1,
             anchors=["VSMOW2_O", "SLAP2_O"],
             controls=["GISP_O"],
@@ -203,6 +223,72 @@ def build_demo_sequence_bytes(
             notes="Demo Water 18O sequence (first injection excluded per vial).",
         )
         return "demo_water_o18.csv", csv_bytes, recipe
+
+    if demo_key == "carbonate_gasbench":
+        # GasBench-II carbonate d18O vs. VPDB with 2 preamble lines, non-Isodat headers,
+        # no Row column, 5 peaks per vial (target Peak == 5), and mild linear drift.
+        vials = [
+            ("NBS19", -2.20),
+            ("NBS18", -23.20),
+            ("IAEA-603", -2.37),
+            ("Calcite_Core_A", -6.45),
+            ("Calcite_Core_A", -6.50),
+            ("NBS19", -2.20),
+            ("Calcite_Core_B", -14.80),
+            ("Calcite_Core_B", -14.75),
+            ("NBS18", -23.20),
+            ("NBS19", -2.20),
+        ]
+        records = []
+        drift_slope = 0.025
+        for vial_idx, (sname, d_true) in enumerate(vials, start=1):
+            for peak in (1, 2, 3, 4, 5):
+                # Peaks 1..4 represent ref gas pulses / flush peaks; Peak 5 is sample CO2
+                if peak < 5:
+                    d_raw = -0.10 if peak <= 3 else d_true * 0.85
+                    amp = 4200.0
+                    area = 38.0
+                else:
+                    d_raw = 0.985 * d_true - 1.15 + drift_slope * vial_idx
+                    amp = 3150.0 + (vial_idx % 3) * 80.0
+                    area = 29.5 + (vial_idx % 3) * 0.7
+                records.append(
+                    {
+                        "Sample ID": sname,
+                        "Peak": peak,
+                        "d18O_raw": round(d_raw, 4),
+                        "Total Area": round(area, 3),
+                        "Signal_44": round(amp, 1),
+                    }
+                )
+        preamble = "Instrument: GasBench-II Carbonate Sequence\nAcid Bath: 70C\n"
+        csv_body = pd.DataFrame(records).to_csv(index=False)
+        csv_bytes = (preamble + csv_body).encode("utf-8")
+        recipe = RunRecipe(
+            system="d18o",
+            technique="gasbench",
+            scale="VPDB",
+            header_row=2,
+            column_map={
+                "sample_name": "Sample ID",
+                "peak_nr": "Peak",
+                "raw_delta": "d18O_raw",
+                "area": "Total Area",
+                "amplitude": "Signal_44",
+            },
+            peak_filter_mode="values",
+            peak_filter_column="Peak",
+            peak_filter_values=[5],
+            anchors=["NBS19_O", "NBS18_O"],
+            controls=["IAEA-603_O"],
+            drift_monitors=["NBS19_O"],
+            drift_enabled=True,
+            drift_method="linear",
+            drift_monitor="NBS19_O",
+            strategy="TwoPointLinear",
+            notes="Demo GasBench-II Carbonate d18O vs VPDB (preamble=2, Peak=5).",
+        )
+        return "demo_carbonate_gasbench.csv", csv_bytes, recipe
 
     raise ValueError(f"Unknown demo_key '{demo_key}'.")
 

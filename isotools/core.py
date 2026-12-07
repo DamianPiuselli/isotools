@@ -36,7 +36,7 @@ from .profiles import LabProfile
 from .readers import BaseReader, CsvReader, DataFrameReader, IsodatReader
 from .reporting.excel import export_batch_to_excel
 from .reporting.html import generate_html_report
-from .standards import get_standard
+from .standards import get_standard, scales_compatible
 from .strategies.abstract import CalibrationStrategy
 
 
@@ -60,6 +60,9 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         profile: Optional[LabProfile] = None,
         reader: Optional[BaseReader | type[BaseReader]] = None,
         *,
+        header_row: int = 0,
+        delimiter: Optional[str] = None,
+        decimal: str = ".",
         _dataframe: Optional[pd.DataFrame] = None,
     ):
         """
@@ -103,9 +106,9 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             else:
                 self.replicates = active_reader.read(_dataframe, source_label=filepath)
         elif isinstance(active_reader, CsvReader):
-            self.replicates = active_reader.read(filepath)
+            self.replicates = active_reader.read(filepath, sep=delimiter, header=header_row, decimal=decimal)
         elif reader is None:
-            self.replicates = active_reader.read(filepath, sheet_name=sheet_name)
+            self.replicates = active_reader.read(filepath, sheet_name=sheet_name, header=header_row, decimal=decimal)
         else:
             sig = inspect.signature(active_reader.read)
             if "sheet_name" in sig.parameters:
@@ -469,17 +472,40 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
     def _resolve_standards(self, names: List[str | ReferenceMaterial]) -> Dict[str, ReferenceMaterial]:
         """Helper to look up standard objects from the registry or accept ReferenceMaterial instances."""
+        active_scale = self.config.scale.strip() if self.config.scale else None
         resolved = {}
         for item in names:
             if isinstance(item, ReferenceMaterial):
+                if active_scale and item.scale and not scales_compatible(item.scale, active_scale):
+                    warnings.warn(
+                        f"ReferenceMaterial '{item.name}' has scale '{item.scale}', which differs from active "
+                        f"Batch scale '{active_scale}'. Verify scale traceability.",
+                        stacklevel=3,
+                    )
                 resolved[item.name] = item
                 continue
             std = get_standard(
                 item,
                 target_column=self.config.target_column,
                 custom_standards=self.custom_standards,
+                scale=active_scale,
             )
             if not std:
+                any_scale_std = (
+                    get_standard(
+                        item,
+                        target_column=self.config.target_column,
+                        custom_standards=self.custom_standards,
+                        scale=None,
+                    )
+                    if active_scale
+                    else None
+                )
+                if any_scale_std is not None:
+                    raise ValueError(
+                        f"Standard '{item}' ({any_scale_std.name}) is defined on scale '{any_scale_std.scale}', "
+                        f"which is incompatible with the active batch scale '{active_scale}'."
+                    )
                 raise ValueError(f"Standard '{item}' not found in library. Please define it manually.")
             resolved[std.name] = std
         return resolved
@@ -506,8 +532,10 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
     # --- Stage 1: Blank Correction ---
 
     def find_preferred_area_column(self, df: pd.DataFrame) -> Optional[str]:
-        """Finds the primary peak area column based on config amplitude suffix or standard names."""
+        """Finds the primary peak area column based on explicit config, amplitude suffix, or standard names."""
         possible_areas = []
+        if getattr(self.config, "area_column", ""):
+            possible_areas.append(self.config.area_column)
         if self.config.amplitude_column:
             suffix = self.config.amplitude_column.split("_")[-1]
             possible_areas.append(f"area_{suffix}")

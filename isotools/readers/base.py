@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional, Sequence, Set
 
 import pandas as pd
 
-from ..config import SystemConfig
+from ..config import SystemConfig, _identity_filter
 
 
 class BaseReader(ABC):
@@ -32,6 +32,7 @@ class BaseReader(ABC):
         exclude_rows: Optional[List[int]] = None,
         require_row: bool = True,
         require_peak_nr: bool = True,
+        decimal: str = ".",
     ) -> pd.DataFrame:
         """
         Cleans headers, validates and maps essential columns non-destructively,
@@ -86,7 +87,12 @@ class BaseReader(ABC):
         essential_internal_names: List[str] = ["sample_name", self.config.target_column]
         if require_row and "row" in self.config.column_mapping.values():
             essential_internal_names.append("row")
-        if require_peak_nr and "peak_nr" in self.config.column_mapping.values():
+        has_peak_filter = (
+            self.config.sample_peak_nr is not None
+            or bool(self.config.peak_filter_values)
+            or self.config.filter_func is not _identity_filter
+        )
+        if require_peak_nr and has_peak_filter and "peak_nr" in self.config.column_mapping.values():
             essential_internal_names.append("peak_nr")
 
         missing_essential = [name for name in essential_internal_names if name not in mapped_internal_names]
@@ -99,18 +105,26 @@ class BaseReader(ABC):
         # 4. Rename columns
         df = df.rename(columns=dynamic_mapping)
 
+        if self.config.peak_filter_values:
+            filter_col = self.config.peak_filter_column or "peak_nr"
+            if filter_col not in df.columns:
+                raise ValueError(
+                    f"Peak filter column '{filter_col}' not found in '{source_label}'. "
+                    f"Available columns: {list(df.columns)}"
+                )
+
         # 5. Standardize sample names (drop missing/empty)
         if "sample_name" in df.columns:
             df = df[df["sample_name"].notna()].copy()
             df["sample_name"] = df["sample_name"].astype(str).str.strip()
             df = df[df["sample_name"] != ""].copy()
 
-        # Synthesize sequential row IDs for pre-filtered CSV/DataFrame inputs lacking 'row'
-        if "row" not in df.columns and not require_row:
+        # Synthesize sequential row IDs for pre-filtered or rowless inputs
+        if "row" not in df.columns:
             df["row"] = list(range(1, len(df) + 1))
 
         # Coerce row and peak_nr before filtering so string-formatted cells work cleanly
-        df = self._coerce_numeric_columns(df, targets=("row", "peak_nr"))
+        df = self._coerce_numeric_columns(df, targets=("row", "peak_nr"), decimal=decimal)
 
         # 6. Track raw row metadata before peak filtering
         missing_sample_info: Dict[int, str] = {}
@@ -130,7 +144,7 @@ class BaseReader(ABC):
             df = self.config.filter_func(df)
 
         # 6b. Coerce expected numeric columns if stored as object/string dtype
-        df = self._coerce_numeric_columns(df)
+        df = self._coerce_numeric_columns(df, decimal=decimal)
 
         # 7. Apply manual row exclusions
         if exclude_rows and "row" in df.columns:
@@ -138,7 +152,12 @@ class BaseReader(ABC):
 
         return df
 
-    def _coerce_numeric_columns(self, df: pd.DataFrame, targets: Optional[Sequence[str]] = None) -> pd.DataFrame:
+    def _coerce_numeric_columns(
+        self,
+        df: pd.DataFrame,
+        targets: Optional[Sequence[str]] = None,
+        decimal: str = ".",
+    ) -> pd.DataFrame:
         """Coerces expected numeric measurement columns to numeric dtype."""
         if targets is not None:
             numeric_targets = list(targets)
@@ -146,6 +165,7 @@ class BaseReader(ABC):
             numeric_targets = [
                 self.config.target_column,
                 self.config.amplitude_column,
+                self.config.area_column,
                 "amount",
                 "row",
                 "peak_nr",
@@ -154,5 +174,8 @@ class BaseReader(ABC):
 
         for col in set(numeric_targets):
             if col and col in df.columns and not pd.api.types.is_numeric_dtype(df[col]):
-                df[col] = pd.to_numeric(df[col], errors="coerce")
+                series = df[col]
+                if decimal != ".":
+                    series = series.map(lambda v: v.strip().replace(decimal, ".") if isinstance(v, str) else v)
+                df[col] = pd.to_numeric(series, errors="coerce")
         return df
