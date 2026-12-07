@@ -294,16 +294,20 @@ st.markdown(
     html, body, [class*="css"] {
         font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
+    header[data-testid="stHeader"] {
+        background: rgba(248, 250, 252, 0.9);
+    }
     .block-container {
-        padding-top: 1.5rem;
-        padding-bottom: 2.5rem;
+        padding-top: 3.6rem;
+        padding-bottom: 3rem;
+        max-width: 1320px;
     }
     .iso-masthead {
         background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
         color: #ffffff;
-        padding: 1.05rem 1.4rem;
+        padding: 1.25rem 1.6rem;
         border-radius: 14px;
-        margin-bottom: 0.9rem;
+        margin-bottom: 1.35rem;
         display: flex;
         flex-wrap: wrap;
         align-items: center;
@@ -357,12 +361,6 @@ st.markdown(
         font-weight: 600;
         background-color: #eff6ff;
     }
-    [data-testid="stVerticalBlockBorderWrapper"] {
-        background-color: #ffffff;
-        border-radius: 12px;
-        border-color: #e2e8f0;
-        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
-    }
     [data-testid="stMetric"] {
         background-color: #ffffff;
         border: 1px solid #e2e8f0;
@@ -379,8 +377,8 @@ st.markdown(
         flex-wrap: wrap;
         align-items: center;
         gap: 0.45rem;
-        padding: 0.55rem 0.85rem;
-        margin: 0.25rem 0 0.75rem 0;
+        padding: 0.65rem 1rem;
+        margin: 0 0 1.1rem 0;
         background: #ffffff;
         border: 1px solid #e2e8f0;
         border-radius: 10px;
@@ -424,8 +422,15 @@ st.markdown(
     .iso-step-strip {
         display: flex;
         flex-wrap: wrap;
-        gap: 0.5rem;
-        margin-top: 0.6rem;
+        gap: 0.55rem;
+        margin: 0.95rem 0 0.45rem 0;
+    }
+    .iso-demo-desc {
+        min-height: 4.5rem;
+        font-size: 0.86rem;
+        line-height: 1.5;
+        color: #475569;
+        margin: 0.4rem 0 0.95rem 0;
     }
     </style>
     """,
@@ -512,6 +517,8 @@ with st.sidebar:
             sheet_name = st.selectbox("Excel Worksheet", options=sheets, index=0)
         elif len(sheets) == 1:
             sheet_name = sheets[0]
+
+    st.markdown('<div style="height: 0.35rem"></div>', unsafe_allow_html=True)
 
     with st.expander("Built-in CF-IRMS Demos", expanded=False):
         c_demo1, c_demo2 = st.columns(2)
@@ -609,12 +616,16 @@ if st.session_state["data_bytes"] is None:
         )
         st.markdown(f'<div class="iso-step-strip">{steps_html}</div>', unsafe_allow_html=True)
 
-    c_h1, c_h2, c_h3 = st.columns(3)
+    st.markdown('<div style="height: 0.5rem"></div>', unsafe_allow_html=True)
+
+    c_h1, c_h2, c_h3 = st.columns(3, gap="medium")
     with c_h1:
         with st.container(border=True):
             st.markdown("#### EA-IRMS δ15N")
-            st.caption(
-                "Combustion nitrogen run with empty-capsule blank, varying-area linearity, drift monitor, %N, and replicate outlier triage."
+            st.markdown(
+                '<p class="iso-demo-desc">Combustion nitrogen run with empty-capsule blank, varying-area '
+                "linearity, drift monitor, %N, and replicate outlier triage.</p>",
+                unsafe_allow_html=True,
             )
             if st.button("Load EA δ15N Demo", key="hero_demo_n", type="primary", use_container_width=True):
                 fname, dbytes, demo_recipe = build_demo_sequence_bytes("nitrogen_ea")
@@ -626,8 +637,10 @@ if st.session_state["data_bytes"] is None:
     with c_h2:
         with st.container(border=True):
             st.markdown("#### TC/EA Water δ18O")
-            st.caption(
-                "Pyrolysis liquid water run on VSMOW-SLAP with multi-injection memory carryover and first-k vial exclusion."
+            st.markdown(
+                '<p class="iso-demo-desc">Pyrolysis liquid water run on VSMOW-SLAP with multi-injection '
+                "memory carryover and first-k vial exclusion.</p>",
+                unsafe_allow_html=True,
             )
             if st.button("Load Water δ18O Demo", key="hero_demo_o", type="primary", use_container_width=True):
                 fname, dbytes, demo_recipe = build_demo_sequence_bytes("water_o18")
@@ -639,8 +652,10 @@ if st.session_state["data_bytes"] is None:
     with c_h3:
         with st.container(border=True):
             st.markdown("#### GasBench Carbonate δ18O")
-            st.caption(
-                "VPDB carbonate equilibration file with preamble lines, custom headers, multi-peak selection (Peak 5), and NBS19/NBS18 anchors."
+            st.markdown(
+                '<p class="iso-demo-desc">VPDB carbonate equilibration file with preamble lines, custom '
+                "headers, multi-peak selection (Peak 5), and NBS19/NBS18 anchors.</p>",
+                unsafe_allow_html=True,
             )
             if st.button("Load Carbonate Demo", key="hero_demo_carb", type="primary", use_container_width=True):
                 fname, dbytes, demo_recipe = build_demo_sequence_bytes("carbonate_gasbench")
