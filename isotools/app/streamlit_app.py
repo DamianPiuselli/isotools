@@ -873,7 +873,21 @@ with tab_corr:
             )
             st.session_state["indirect_blank_stds"] = ind_stds
         else:
-            blk_id_input = st.text_input("Blank Sample Identifier", value=default_blk_id)
+            blank_opts: List[str] = [""] + list(all_sample_names)
+            if default_blk_id and default_blk_id not in blank_opts:
+                blank_opts.insert(1, default_blk_id)
+            blank_opts.append("Custom...")
+            cur_blk = default_blk_id if default_blk_id in blank_opts else ""
+            sel_blk = st.selectbox(
+                "Blank Sample Identifier",
+                options=blank_opts,
+                index=blank_opts.index(cur_blk),
+                format_func=lambda v: "— Select blank sample —" if v == "" else v,
+            )
+            if sel_blk == "Custom...":
+                blk_id_input = st.text_input("Custom Blank Identifier / Substring", value="").strip()
+            else:
+                blk_id_input = sel_blk
             st.session_state["blank_identifier"] = blk_id_input
             _render_cue(evaluate_blank_cue(batch, blk_id_input))
 
