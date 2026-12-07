@@ -2,6 +2,7 @@
 Weighted Least Squares (WLS) and York (2004) errors-in-variables calibration strategies.
 """
 
+import warnings
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -54,6 +55,8 @@ def fit_york(  # pylint: disable=too-many-locals
         raise ValueError("fit_york requires at least 2 distinct x values.")
     if np.any(sx_arr < 0) or np.any(sy_arr < 0):
         raise ValueError("Standard deviations sx and sy cannot be negative.")
+    if not np.all(np.isfinite(r_arr)) or np.any(np.abs(r_arr) >= 1.0):
+        raise ValueError("Correlation coefficients r must satisfy |r| < 1.")
 
     if np.all(sx_arr == 0) and np.all(sy_arr == 0):
         sy_eff = np.ones_like(sy_arr)
@@ -72,6 +75,7 @@ def fit_york(  # pylint: disable=too-many-locals
     y_bar = 0.0
     beta = np.zeros(n, dtype=float)
     n_iter = 0
+    converged = False
 
     for it in range(1, max_iter + 1):
         n_iter = it
@@ -88,12 +92,17 @@ def fit_york(  # pylint: disable=too-many-locals
 
         denom_b = float(np.sum(w_arr * beta * u_vec))
         if denom_b == 0.0:
+            converged = True
             break
         b_new = float(np.sum(w_arr * beta * v_vec) / denom_b)
         if abs(b_new - b) < tol:
             b = b_new
+            converged = True
             break
         b = b_new
+
+    if not converged:
+        warnings.warn(f"fit_york did not converge within {max_iter} iterations.", RuntimeWarning, stacklevel=2)
 
     # Recompute final weights/centroids at converged b
     denom = np.maximum(sy_eff**2 + (b**2) * (sx_arr**2) - 2.0 * b * r_arr * sx_arr * sy_eff, 1e-30)
@@ -282,12 +291,18 @@ class WeightedLinear(CalibrationStrategy):
         var_meas = (valid_u_samp / self.slope) ** 2
 
         var_anchors = np.zeros(len(summary_df), dtype=float)
+        self._anchor_meas_vars = {}
         for idx in range(len(self.anchors_data)):
+            anc_name = str(self.anchors_data[idx]["name"])
             if u_r_anc[idx] != 0 and not np.isnan(u_r_anc[idx]):
                 r_pert = r_anc.copy()
                 r_pert[idx] += u_r_anc[idx]
                 y_p = self.predict_from_anchor_means(r_pert, t_anc, r_samp)
-                var_anchors += (y_p - y0) ** 2
+                v_r = (y_p - y0) ** 2
+                var_anchors += v_r
+                self._anchor_meas_vars[anc_name] = v_r
+            else:
+                self._anchor_meas_vars[anc_name] = np.zeros(len(summary_df), dtype=float)
             if u_t_anc[idx] != 0 and not np.isnan(u_t_anc[idx]):
                 t_pert = t_anc.copy()
                 t_pert[idx] += u_t_anc[idx]
@@ -412,12 +427,18 @@ class YorkLinear(CalibrationStrategy):
         var_meas = (valid_u_samp / self.slope) ** 2
 
         var_anchors = np.zeros(len(summary_df), dtype=float)
+        self._anchor_meas_vars = {}
         for idx in range(len(self.anchors_data)):
+            anc_name = str(self.anchors_data[idx]["name"])
             if self.u_r_anc[idx] != 0 and not np.isnan(self.u_r_anc[idx]):
                 r_pert = r_anc.copy()
                 r_pert[idx] += self.u_r_anc[idx]
                 y_p = self.predict_from_anchor_means(r_pert, t_anc, r_samp)
-                var_anchors += (y_p - y0) ** 2
+                v_r = (y_p - y0) ** 2
+                var_anchors += v_r
+                self._anchor_meas_vars[anc_name] = v_r
+            else:
+                self._anchor_meas_vars[anc_name] = np.zeros(len(summary_df), dtype=float)
             if self.u_t_anc[idx] != 0 and not np.isnan(self.u_t_anc[idx]):
                 t_pert = t_anc.copy()
                 t_pert[idx] += self.u_t_anc[idx]

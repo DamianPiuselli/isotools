@@ -2,6 +2,7 @@
 Elemental mass fraction (%C, %N) calibration helpers for weighed EA-IRMS runs.
 """
 
+import warnings
 from typing import Callable, Dict, Optional
 
 import numpy as np
@@ -42,16 +43,18 @@ def execute_elemental_calibration(  # pylint: disable=too-many-locals
     def lookup_mass_info(sname: str):
         if standards is not None:
             for k, v in standards.items():
-                if k.strip().lower() == sname.strip().lower():
-                    return float(v), 0.0
-                if get_standard_fn is not None:
-                    std_k = get_standard_fn(
+                std_k = (
+                    get_standard_fn(
                         k,
                         target_column=batch.config.target_column,
                         custom_standards=custom_stds,
                     )
-                    if std_k and std_k.matches(sname):
-                        return float(v), float(std_k.u_mass_fraction)
+                    if get_standard_fn is not None
+                    else None
+                )
+                if k.strip().lower() == sname.strip().lower() or (std_k and std_k.matches(sname)):
+                    u_m = float(std_k.u_mass_fraction) if std_k is not None else 0.0
+                    return float(v), u_m
             return None, 0.0
 
         can = batch.get_canonical_name(sname, cal_reg)
@@ -78,11 +81,16 @@ def execute_elemental_calibration(  # pylint: disable=too-many-locals
     k_factor = float(np.sum(areas_std * masses_std) / np.sum(areas_std**2))
 
     indiv_k = masses_std / areas_std
-    rel_u_rep = (
-        float(np.std(indiv_k, ddof=1) / (np.sqrt(len(indiv_k)) * k_factor))
-        if len(indiv_k) > 1 and k_factor > 0
-        else 0.01
-    )
+    if len(indiv_k) > 1 and k_factor > 0:
+        rel_u_rep = float(np.std(indiv_k, ddof=1) / (np.sqrt(len(indiv_k)) * k_factor))
+    else:
+        warnings.warn(
+            "Only 1 weighed standard replicate available for elemental calibration; "
+            "defaulting relative repeatability uncertainty to 1% (0.01).",
+            UserWarning,
+            stacklevel=3,
+        )
+        rel_u_rep = 0.01
     rel_u_cert = float(
         np.sqrt(
             np.mean(
@@ -96,7 +104,7 @@ def execute_elemental_calibration(  # pylint: disable=too-many-locals
     elem_sym = batch.config.element_symbol or "Element"
     pct_col = f"weight_pct_{elem_sym}"
 
-    valid_amt = batch.replicates["amount"] > 0
+    valid_amt = (batch.replicates["amount"] > 0) & (batch.replicates[area_col] > 0)
     est_mass = batch.replicates[area_col] * k_factor
     batch.replicates[pct_col] = np.where(valid_amt, (est_mass / batch.replicates["amount"]) * 100.0, np.nan)
 

@@ -420,15 +420,23 @@ class QualityControlLog:
             raise ValueError(f"No historical QA/QC records found for '{standard_name}'.")
 
         vals = hist["measured_value"].to_numpy(dtype=float)
-        ref_mean = float(target_value) if target_value is not None else float(np.mean(vals))
+        finite_vals = vals[np.isfinite(vals)]
+        ref_mean = (
+            float(target_value)
+            if target_value is not None
+            else (float(np.mean(finite_vals)) if finite_vals.size > 0 else float("nan"))
+        )
         if target_sd is not None:
             ref_sd = float(target_sd)
             if ref_sd <= 0.0:
                 raise ValueError(f"target_sd must be positive (got {target_sd}).")
         else:
-            ref_sd = float(np.std(vals, ddof=1)) if len(vals) > 1 else 0.0
+            ref_sd = float(np.std(finite_vals, ddof=1)) if finite_vals.size > 1 else 0.0
 
-        z_scores = (vals - ref_mean) / ref_sd if ref_sd > 0.0 else np.zeros_like(vals)
+        if ref_sd > 0.0 and np.isfinite(ref_mean):
+            z_scores = (vals - ref_mean) / ref_sd
+        else:
+            z_scores = np.where(np.isfinite(vals), 0.0, np.nan)
         return hist, z_scores, ref_mean, ref_sd
 
     def evaluate_westgard_rules(
@@ -455,11 +463,16 @@ class QualityControlLog:
         for i in range(len(z)):
             triggered: List[str] = []
             zi = float(z[i])
+            if np.isnan(zi):
+                rules_per_row.append(triggered)
+                statuses.append("MISSING")
+                continue
+
             if abs(zi) > 2.0:
                 triggered.append("1_2s")
             if abs(zi) > 3.0:
                 triggered.append("1_3s")
-            if i >= 1:
+            if i >= 1 and np.isfinite(z[i - 1]):
                 z_prev = float(z[i - 1])
                 if (zi > 2.0 and z_prev > 2.0) or (zi < -2.0 and z_prev < -2.0):
                     triggered.append("2_2s")
@@ -467,11 +480,11 @@ class QualityControlLog:
                     triggered.append("R_4s")
             if i >= 3:
                 w4 = z[i - 3 : i + 1]
-                if bool(np.all(w4 > 1.0)) or bool(np.all(w4 < -1.0)):
+                if bool(np.all(np.isfinite(w4))) and (bool(np.all(w4 > 1.0)) or bool(np.all(w4 < -1.0))):
                     triggered.append("4_1s")
             if i >= 6:
                 w7 = z[i - 6 : i + 1]
-                if bool(np.all(w7 > 0.0)) or bool(np.all(w7 < 0.0)):
+                if bool(np.all(np.isfinite(w7))) and (bool(np.all(w7 > 0.0)) or bool(np.all(w7 < 0.0))):
                     triggered.append("7_x")
 
             reject_rules = [r for r in triggered if r != "1_2s"]
@@ -528,6 +541,10 @@ class QualityControlLog:
         prev_pos = 0.0
         prev_neg = 0.0
         for i, zi in enumerate(z):
+            if np.isnan(zi):
+                c_pos[i] = np.nan
+                c_neg[i] = np.nan
+                continue
             prev_pos = max(0.0, prev_pos + float(zi) - k_slack)
             prev_neg = min(0.0, prev_neg + float(zi) + k_slack)
             c_pos[i] = prev_pos
@@ -541,7 +558,7 @@ class QualityControlLog:
                 "z_score": z,
                 "cusum_pos": c_pos,
                 "cusum_neg": c_neg,
-                "out_of_control": (c_pos > h_limit) | (c_neg < -h_limit),
+                "out_of_control": np.where(np.isfinite(c_pos), (c_pos > h_limit) | (c_neg < -h_limit), False),
             }
         )
 

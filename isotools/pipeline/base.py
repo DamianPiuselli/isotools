@@ -4,7 +4,7 @@ Abstract base classes and parameter descriptors for composable CF-IRMS pipeline 
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -22,6 +22,7 @@ class PerturbationParam:
     value: float
     uncertainty: float
     max_step: Optional[float] = None
+    dof: float = float("inf")
 
 
 class CorrectionStage(ABC):
@@ -34,6 +35,7 @@ class CorrectionStage(ABC):
     name: str = "stage"
     order: int = 50
     output_columns: Tuple[str, ...] = ()
+    dof: float = float("inf")
 
     @abstractmethod
     def fit(self, batch: Any) -> "CorrectionStage":
@@ -50,6 +52,10 @@ class CorrectionStage(ABC):
     def get_perturbation_params(self, summary_data: pd.DataFrame) -> List[PerturbationParam]:
         """Returns parameters to perturb jointly during end-to-end Kragten propagation."""
         return []
+
+    def get_parameter_covariance(self, param_names: Sequence[str]) -> Optional[np.ndarray]:
+        """Returns an optional k x k covariance matrix for `param_names` (None = independent)."""
+        return None
 
     def apply_with_params(self, values: np.ndarray, summary_data: pd.DataFrame, params: Dict[str, float]) -> np.ndarray:
         """

@@ -4,16 +4,13 @@ GUM-S1 Monte Carlo propagation, and Nordtest top-down uncertainty estimation.
 """
 
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
 from scipy import stats as sp_stats
 
-from ..pipeline.base import PerturbationParam
-from ..pipeline.blank import BlankStage, IndirectBlankStage
-from ..pipeline.drift import BracketingDriftStage, DriftStage, QuadraticDriftStage
-from ..pipeline.linearity import LinearityStage
+from ..pipeline.base import CorrectionStage
 
 
 def welch_satterthwaite(
@@ -60,72 +57,38 @@ def coverage_factor(
     """
     if not 0.0 < confidence < 1.0:
         raise ValueError(f"confidence must lie strictly between 0 and 1 (got {confidence}).")
+    if np.isnan(eff_dof) or eff_dof <= 0.0:
+        raise ValueError(f"eff_dof must be positive or inf (got {eff_dof}).")
     if fixed_k is not None:
         if fixed_k <= 0:
             raise ValueError(f"fixed_k must be positive (got {fixed_k}).")
         return float(fixed_k)
 
     alpha_half = 0.5 + confidence / 2.0
-    if np.isfinite(eff_dof) and eff_dof >= 1.0:
+    if np.isfinite(eff_dof):
         return float(sp_stats.t.ppf(alpha_half, df=eff_dof))
     return float(sp_stats.norm.ppf(alpha_half))
 
 
-def _resolve_stage_dofs(batch: Any) -> Dict[str, float]:
-    """Determines effective degrees of freedom for active anchor and pre-calibration stages."""
-    anchor_counts: Dict[str, int] = getattr(batch, "_anchor_counts", {})
-    use_mp = bool(getattr(batch, "use_method_precision", False))
-    anchor_dof_sum = sum(max(n_k - 1, 0) for n_k in anchor_counts.values())
-    anchor_dof = float(anchor_dof_sum) if (anchor_dof_sum > 0 and not use_mp) else float("inf")
+def _resolve_legacy_stage_dofs(batch: Any) -> Dict[str, float]:
+    """Fallback DoF resolution for custom strategies lacking per-anchor/stage tracking."""
+    anchor_dofs: Dict[str, float] = getattr(batch, "_anchor_dofs", {})
+    finite_anc = [d for d in anchor_dofs.values() if np.isfinite(d) and d > 0]
+    anchor_dof = float(sum(finite_anc)) if finite_anc else float("inf")
 
-    stages: Dict[str, Any] = getattr(batch, "stages", {})
-    blank_dof = float("inf")
+    stages: Dict[str, CorrectionStage] = getattr(batch, "stages", {})
     blank_stage = stages.get("blank")
-    if isinstance(blank_stage, IndirectBlankStage) and blank_stage.n_blanks >= 4:
-        blank_dof = float(blank_stage.n_blanks - 3)
-    elif isinstance(blank_stage, BlankStage) and blank_stage.n_blanks >= 2:
-        blank_dof = float(blank_stage.n_blanks - 1)
-
-    lin_dof = float("inf")
     lin_stage = stages.get("linearity")
-    if isinstance(lin_stage, LinearityStage) and not lin_stage.is_direct and lin_stage.substance_name:
-        valid = batch.replicates[~batch.replicates["excluded"]]
-        matched = batch.match_substance_rows(valid, lin_stage.substance_name)
-        if len(matched) >= 3:
-            lin_dof = float(len(matched) - 2)
-
-    drift_dof = float("inf")
     drift_stage = stages.get("drift")
-    if isinstance(drift_stage, DriftStage) and drift_stage.resolved_monitor:
-        valid = batch.replicates[~batch.replicates["excluded"]]
-        n_mon = int(
-            valid["sample_name"]
-            .apply(lambda x: batch.get_canonical_name(x, batch.drift_monitors) == drift_stage.resolved_monitor)
-            .sum()
-        )
-        if n_mon >= 3:
-            drift_dof = float(n_mon - 2)
-    elif isinstance(drift_stage, QuadraticDriftStage) and drift_stage.resolved_monitor:
-        valid = batch.replicates[~batch.replicates["excluded"]]
-        n_mon = int(
-            valid["sample_name"]
-            .apply(lambda x: batch.get_canonical_name(x, batch.drift_monitors) == drift_stage.resolved_monitor)
-            .sum()
-        )
-        if n_mon >= 4:
-            drift_dof = float(n_mon - 3)
-    elif isinstance(drift_stage, BracketingDriftStage) and len(drift_stage.block_rows) >= 2:
-        drift_dof = float(len(drift_stage.block_rows) - 1)
-
     return {
         "anchors": anchor_dof,
-        "blank": blank_dof,
-        "linearity": lin_dof,
-        "drift": drift_dof,
+        "blank": float(blank_stage.dof) if blank_stage is not None else float("inf"),
+        "linearity": float(lin_stage.dof) if lin_stage is not None else float("inf"),
+        "drift": float(drift_stage.dof) if drift_stage is not None else float("inf"),
     }
 
 
-def compute_batch_expanded_uncertainty(
+def compute_batch_expanded_uncertainty(  # pylint: disable=too-many-locals
     batch: Any,
     confidence: float = 0.95,
     fixed_k: Optional[float] = None,
@@ -139,15 +102,18 @@ def compute_batch_expanded_uncertainty(
         raise RuntimeError("Run .process() before computing expanded uncertainty.")
 
     summary_df = batch.summary
-    stage_dofs = _resolve_stage_dofs(batch)
     prec = float(batch.config.method_precision) if batch.config.method_precision > 0 else 0.0
     use_mp = bool(getattr(batch, "use_method_precision", False))
+    anchor_dofs: Dict[str, float] = getattr(batch, "_anchor_dofs", {})
+    anchor_meas_vars: Optional[Dict[str, np.ndarray]] = getattr(batch.strategy, "_anchor_meas_vars", None)
+    stage_type_a_terms: List[Tuple[np.ndarray, float]] = getattr(batch, "_stage_type_a_terms", [])
+    legacy_dofs = _resolve_legacy_stage_dofs(batch) if not anchor_meas_vars else {}
 
     eff_dofs: List[float] = []
     k_vals: List[float] = []
     exp_uncs: List[float] = []
 
-    for _, row in summary_df.iterrows():
+    for row_idx, (_, row) in enumerate(summary_df.iterrows()):
         u_c = float(row.get("combined_uncertainty", 0.0))
         count_val = int(row.get("count", 1))
         sem_val = row.get("sem", np.nan)
@@ -161,24 +127,58 @@ def compute_batch_expanded_uncertainty(
         )
         meas_dof = float(count_val - 1) if is_empirical else float("inf")
 
-        comps: List[float] = []
-        dofs: List[float] = []
-        for cat, col in (
-            ("measurement", "pct_measurement"),
-            ("anchors", "pct_anchors"),
-            ("blank", "pct_blank"),
-            ("linearity", "pct_linearity"),
-            ("drift", "pct_drift"),
-        ):
-            pct = float(row.get(col, 0.0)) if col in summary_df.columns else 0.0
-            if pct > 0.0 and u_c > 0.0:
-                comps.append(u_c * float(np.sqrt(pct / 100.0)))
-                dofs.append(meas_dof if cat == "measurement" else stage_dofs[cat])
+        type_a_comps: List[float] = []
+        type_a_dofs: List[float] = []
 
-        if comps:
+        # 1. Sample measurement Type A term
+        pct_meas = float(row.get("pct_measurement", 0.0)) if "pct_measurement" in summary_df.columns else 0.0
+        if np.isfinite(meas_dof) and pct_meas > 0.0 and u_c > 0.0:
+            type_a_comps.append(u_c * float(np.sqrt(pct_meas / 100.0)))
+            type_a_dofs.append(meas_dof)
+
+        # 2. Anchor measurement Type A terms (excludes Type B u_true and floored anchor SEMs)
+        if anchor_meas_vars:
+            for anc_name, var_arr in anchor_meas_vars.items():
+                a_dof = anchor_dofs.get(anc_name, float("inf"))
+                if np.isfinite(a_dof) and a_dof > 0.0 and row_idx < len(var_arr):
+                    v_a = float(var_arr[row_idx])
+                    if v_a > 0.0:
+                        type_a_comps.append(float(np.sqrt(v_a)))
+                        type_a_dofs.append(float(a_dof))
+        else:
+            pct_anc = float(row.get("pct_anchors", 0.0)) if "pct_anchors" in summary_df.columns else 0.0
+            a_dof_legacy = legacy_dofs.get("anchors", float("inf"))
+            if np.isfinite(a_dof_legacy) and a_dof_legacy > 0.0 and pct_anc > 0.0 and u_c > 0.0:
+                type_a_comps.append(u_c * float(np.sqrt(pct_anc / 100.0)))
+                type_a_dofs.append(a_dof_legacy)
+
+        # 3. Pre-calibration stage Type A terms (blank, linearity, drift)
+        if stage_type_a_terms:
+            for var_arr, s_dof in stage_type_a_terms:
+                if np.isfinite(s_dof) and s_dof > 0.0 and row_idx < len(var_arr):
+                    v_s = float(var_arr[row_idx])
+                    if v_s > 0.0:
+                        type_a_comps.append(float(np.sqrt(v_s)))
+                        type_a_dofs.append(float(s_dof))
+        elif legacy_dofs:
+            for cat, col in (("blank", "pct_blank"), ("linearity", "pct_linearity"), ("drift", "pct_drift")):
+                pct_s = float(row.get(col, 0.0)) if col in summary_df.columns else 0.0
+                s_dof = legacy_dofs.get(cat, float("inf"))
+                if np.isfinite(s_dof) and s_dof > 0.0 and pct_s > 0.0 and u_c > 0.0:
+                    type_a_comps.append(u_c * float(np.sqrt(pct_s / 100.0)))
+                    type_a_dofs.append(s_dof)
+
+        if type_a_comps and u_c > 0.0:
+            var_type_a = float(sum(u**2 for u in type_a_comps))
+            var_type_b = max(0.0, (u_c**2) - var_type_a)
+            comps = list(type_a_comps)
+            dofs = list(type_a_dofs)
+            if var_type_b > 0.0:
+                comps.append(float(np.sqrt(var_type_b)))
+                dofs.append(float("inf"))
             _, nu_eff = welch_satterthwaite(comps, dofs)
         else:
-            nu_eff = meas_dof
+            nu_eff = float("inf")
 
         k_val = coverage_factor(nu_eff, confidence=confidence, fixed_k=fixed_k)
         eff_dofs.append(nu_eff)
@@ -200,11 +200,12 @@ def propagate_monte_carlo(  # pylint: disable=too-many-locals
     n_trials: int = 10_000,
     seed: Optional[int] = None,
     confidence: float = 0.95,
+    distribution: Literal["normal", "student_t"] = "normal",
 ) -> pd.DataFrame:
     """
     Runs GUM Supplement 1 (JCGM 101:2008) Monte Carlo uncertainty propagation across
-    active pre-calibration stage parameters, anchor measured/certified uncertainties,
-    and sample measurement uncertainties.
+    active pre-calibration stage parameters (including correlated stage covariances),
+    anchor measured/certified uncertainties, and sample measurement uncertainties.
     """
     if batch.summary is None or batch.strategy is None:
         raise RuntimeError("Run .process() before running Monte Carlo propagation.")
@@ -212,6 +213,8 @@ def propagate_monte_carlo(  # pylint: disable=too-many-locals
         raise ValueError(f"n_trials must be >= 100 (got {n_trials}).")
     if not 0.0 < confidence < 1.0:
         raise ValueError(f"confidence must lie strictly between 0 and 1 (got {confidence}).")
+    if distribution not in ("normal", "student_t"):
+        raise ValueError(f"Unknown distribution '{distribution}'. Expected 'normal' or 'student_t'.")
 
     rng = np.random.default_rng(seed)
     strategy = batch.strategy
@@ -247,34 +250,101 @@ def propagate_monte_carlo(  # pylint: disable=too-many-locals
     base_vals = summary_data[pre_blank_col].to_numpy(dtype=float)
     ordered_stages = [s for s in sorted(batch.stages.values(), key=lambda st: st.order) if s.order > 10]
 
-    param_specs: List[PerturbationParam] = []
-    for stage in ordered_stages:
-        param_specs.extend(stage.get_perturbation_params(summary_data))
-
-    base_params: Dict[str, float] = {p.name: p.value for p in param_specs}
+    base_params: Dict[str, float] = {}
     param_draws: Dict[str, np.ndarray] = {}
-    for p in param_specs:
-        if p.uncertainty > 0 and not np.isnan(p.uncertainty):
-            draws = rng.normal(p.value, p.uncertainty, size=n_trials)
-            if p.name == "a_blk" and p.max_step is not None:
-                # Keep sampled blank area strictly below smallest raw peak area
-                upper = p.value + 3.9 * p.max_step
-                draws = np.clip(draws, None, upper)
-            param_draws[p.name] = draws
+    for stage in ordered_stages:
+        stage_specs = [
+            p for p in stage.get_perturbation_params(summary_data) if p.uncertainty > 0 and not np.isnan(p.uncertainty)
+        ]
+        if not stage_specs:
+            continue
+        for p in stage_specs:
+            base_params[p.name] = p.value
+        names = [p.name for p in stage_specs]
+        cov = stage.get_parameter_covariance(names)
+        if cov is not None and cov.shape == (len(stage_specs), len(stage_specs)):
+            means = np.array([p.value for p in stage_specs], dtype=float)
+            joint_draws = rng.multivariate_normal(means, cov, size=n_trials)
+            if distribution == "student_t" and np.isfinite(stage.dof) and stage.dof > 0.0:
+                chi2_draws = rng.chisquare(df=float(stage.dof), size=n_trials)
+                scale_t = np.sqrt(float(stage.dof) / np.maximum(chi2_draws, 1e-12))[:, None]
+                joint_draws = means + (joint_draws - means) * scale_t
+            for col_i, p in enumerate(stage_specs):
+                col_draws = joint_draws[:, col_i]
+                if p.name == "a_blk" and p.max_step is not None:
+                    upper = p.value + 3.9 * p.max_step
+                    col_draws = np.clip(col_draws, 1e-9, upper)
+                param_draws[p.name] = col_draws
+        else:
+            for p in stage_specs:
+                p_dof = p.dof if np.isfinite(p.dof) else stage.dof
+                if distribution == "student_t" and np.isfinite(p_dof) and p_dof > 0.0:
+                    draws = p.value + p.uncertainty * rng.standard_t(df=float(p_dof), size=n_trials)
+                else:
+                    draws = rng.normal(p.value, p.uncertainty, size=n_trials)
+                if p.name == "a_blk" and p.max_step is not None:
+                    upper = p.value + 3.9 * p.max_step
+                    draws = np.clip(draws, 1e-9, upper)
+                param_draws[p.name] = draws
 
-    # Anchor & sample noise draws
-    r_anc_noise = rng.normal(0.0, np.where(u_r_anc > 0, u_r_anc, 0.0), size=(n_trials, len(anchor_names)))
+    # Anchor & sample noise draws (optionally Student-t for small-n Type A inputs)
+    anchor_dofs: Dict[str, float] = getattr(batch, "_anchor_dofs", {})
+    r_anc_noise = np.zeros((n_trials, len(anchor_names)), dtype=float)
+    for k, aname in enumerate(anchor_names):
+        if u_r_anc[k] > 0.0 and not np.isnan(u_r_anc[k]):
+            a_dof = anchor_dofs.get(aname, float("inf"))
+            if distribution == "student_t" and np.isfinite(a_dof) and a_dof > 0.0:
+                r_anc_noise[:, k] = u_r_anc[k] * rng.standard_t(df=float(a_dof), size=n_trials)
+            else:
+                r_anc_noise[:, k] = rng.normal(0.0, u_r_anc[k], size=n_trials)
+
     t_anc_draws = t_anc_0 + rng.normal(0.0, np.where(u_t_anc > 0, u_t_anc, 0.0), size=(n_trials, len(anchor_names)))
-    r_samp_noise = rng.normal(0.0, np.where(u_samp > 0, u_samp, 0.0), size=(n_trials, len(summary_index)))
+
+    prec = float(batch.config.method_precision) if batch.config.method_precision > 0 else 0.0
+    use_mp = bool(getattr(batch, "use_method_precision", False))
+    r_samp_noise = np.zeros((n_trials, len(summary_index)), dtype=float)
+    for j, (_, row) in enumerate(summary_df.iterrows()):
+        u_s = float(u_samp[j]) if np.isfinite(u_samp[j]) else 0.0
+        if u_s <= 0.0:
+            continue
+        count_val = int(row.get("count", 1))
+        sem_val = row.get("sem", np.nan)
+        is_emp = (
+            (not use_mp)
+            and count_val >= 2
+            and pd.notna(sem_val)
+            and (prec <= 0.0 or float(sem_val) >= (prec / np.sqrt(count_val)) - 1e-12)
+        )
+        if distribution == "student_t" and is_emp:
+            r_samp_noise[:, j] = u_s * rng.standard_t(df=float(count_val - 1), size=n_trials)
+        else:
+            r_samp_noise[:, j] = rng.normal(0.0, u_s, size=n_trials)
+
+    # Precompute fast NumPy group-mean indexers when pre-calibration parameters vary
+    unique_groups: List[Any] = list(dict.fromkeys(summary_index + list(anchor_names)))
+    name_to_gid: Dict[Any, int] = {gname: idx for idx, gname in enumerate(unique_groups)}
+    samp_pos = np.array([name_to_gid[n] for n in summary_index], dtype=int)
+    anc_pos = np.array([name_to_gid[n] for n in anchor_names], dtype=int)
+    row_gids = np.array([name_to_gid.get(g, -1) for g in group_names_arr], dtype=int)
+    in_map = row_gids >= 0
+    row_gids_valid = row_gids[in_map]
+    n_unique_groups = len(unique_groups)
+
+    def _fast_group_means(vals_arr: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        v = vals_arr[in_map]
+        finite = np.isfinite(v)
+        g_fin = row_gids_valid[finite]
+        sums = np.bincount(g_fin, weights=v[finite], minlength=n_unique_groups)
+        counts = np.bincount(g_fin, minlength=n_unique_groups)
+        means = np.where(counts > 0, sums / np.maximum(counts, 1), np.nan)
+        return means[samp_pos], means[anc_pos]
 
     # Nominal grouped means under unperturbed pre-cal params
     if param_draws:
         nom_vals = base_vals.copy()
         for stage in ordered_stages:
             nom_vals = stage.apply_with_params(nom_vals, summary_data, base_params)
-        nom_grouped = pd.Series(nom_vals).groupby(group_names_arr).mean()
-        nom_samp = nom_grouped.reindex(summary_index).to_numpy(dtype=float)
-        nom_anc = nom_grouped.reindex(anchor_names).to_numpy(dtype=float)
+        nom_samp, nom_anc = _fast_group_means(nom_vals)
     else:
         nom_samp = r_samp_0
         nom_anc = r_anc_0
@@ -288,9 +358,9 @@ def propagate_monte_carlo(  # pylint: disable=too-many-locals
             vals = base_vals.copy()
             for stage in ordered_stages:
                 vals = stage.apply_with_params(vals, summary_data, p_m)
-            grp_m = pd.Series(vals).groupby(group_names_arr).mean()
-            delta_samp = grp_m.reindex(summary_index).to_numpy(dtype=float) - nom_samp
-            delta_anc = grp_m.reindex(anchor_names).to_numpy(dtype=float) - nom_anc
+            samp_m_vals, anc_m_vals = _fast_group_means(vals)
+            delta_samp = samp_m_vals - nom_samp
+            delta_anc = anc_m_vals - nom_anc
         else:
             delta_samp = 0.0
             delta_anc = 0.0
@@ -357,26 +427,33 @@ def compute_top_down_uncertainty(
     else:
         raise TypeError("qc_source must be a QualityControlLog or a pandas.DataFrame.")
 
-    if len(hist) < 2:
+    measured_all = hist["measured_value"].to_numpy(dtype=float)
+    if "bias" in hist.columns:
+        bias_all = hist["bias"].to_numpy(dtype=float)
+    else:
+        bias_all = measured_all - hist["true_value"].to_numpy(dtype=float)
+
+    finite_mask = np.isfinite(measured_all) & np.isfinite(bias_all)
+    measured = measured_all[finite_mask]
+    bias = bias_all[finite_mask]
+    hist_valid = hist[finite_mask]
+
+    if len(measured) < 2:
         raise ValueError(
-            f"Top-down uncertainty estimation requires at least 2 QC records for '{standard_name}' (found {len(hist)})."
+            f"Top-down uncertainty estimation requires at least 2 valid QC records for '{standard_name}' "
+            f"(found {len(measured)})."
         )
 
-    measured = hist["measured_value"].to_numpy(dtype=float)
-    if "bias" in hist.columns:
-        bias = hist["bias"].to_numpy(dtype=float)
-    else:
-        bias = measured - hist["true_value"].to_numpy(dtype=float)
-
-    n_runs = len(hist)
+    n_runs = len(measured)
     u_rw = float(np.std(measured, ddof=1))
     mean_bias = float(np.mean(bias))
     sd_bias = float(np.std(bias, ddof=1))
 
     if u_cref is not None:
         u_cref_val = float(u_cref)
-    elif "u_true" in hist.columns:
-        u_cref_val = float(hist["u_true"].iloc[-1])
+    elif "u_true" in hist_valid.columns:
+        u_true_valid = hist_valid["u_true"].dropna()
+        u_cref_val = float(u_true_valid.iloc[-1]) if not u_true_valid.empty else 0.0
     else:
         u_cref_val = 0.0
 

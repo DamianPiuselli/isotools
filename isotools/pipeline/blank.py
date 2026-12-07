@@ -74,6 +74,7 @@ class BlankStage(CorrectionStage):
         self.std_delta = d_blk_std
         self.sem_delta = d_blk_sem
         self.n_blanks = n_blk
+        self.dof = float(n_blk - 1) if n_blk >= 2 else float("inf")
         return self
 
     def apply(self, batch: Any) -> None:
@@ -136,6 +137,7 @@ class BlankStage(CorrectionStage):
                         value=self.mean_area,
                         uncertainty=self.sem_area,
                         max_step=max_step,
+                        dof=self.dof,
                     )
                 )
         if self.sem_delta > 0:
@@ -145,6 +147,7 @@ class BlankStage(CorrectionStage):
                     category="blank",
                     value=self.mean_delta,
                     uncertainty=self.sem_delta,
+                    dof=self.dof,
                 )
             )
         return params
@@ -196,9 +199,9 @@ class IndirectBlankStage(BlankStage):
     Indirect (varying-mass) blank estimation and subtraction stage (Ohlsson & Wallmark, 1999;
     FIRMS GPG 3rd Ed.) using reference material replicates of varying peak area:
 
-        delta_meas - T_i = c + theta_1 / A_i + theta_2 * (-T_i / A_i)
+        delta_meas = c + m * T_i + theta_1 * (1 / A_i) + theta_2 * (-T_i / A_i)
 
-    where theta_2 = A_blk and delta_blk = theta_1 / theta_2 + c.
+    where A_blk = theta_2 / m and delta_blk = c + theta_1 / A_blk.
     """
 
     def __init__(
@@ -212,7 +215,9 @@ class IndirectBlankStage(BlankStage):
         self.standards = list(standards)
         self.resolved_standard_names: List[str] = []
         self.machine_offset: float = 0.0
+        self.machine_scale: float = 1.0
         self.r_squared: float = 0.0
+        self._param_cov_2x2: Optional[np.ndarray] = None
 
     def is_blank_mask(self, df: pd.DataFrame) -> pd.Series:
         """Indirect blank estimation has no empty-capsule rows to exclude from summaries."""
@@ -245,39 +250,51 @@ class IndirectBlankStage(BlankStage):
         a_vals = std_rows[area_col].to_numpy(dtype=float)
         d_vals = std_rows["working_value"].to_numpy(dtype=float)
 
-        y_vec = d_vals - t_vals
-        x_mat = np.column_stack([np.ones_like(a_vals), 1.0 / a_vals, -t_vals / a_vals])
+        y_vec = d_vals
+        x_mat = np.column_stack([np.ones_like(a_vals), t_vals, 1.0 / a_vals, -t_vals / a_vals])
 
         rank = int(np.linalg.matrix_rank(x_mat))
-        if rank < 3:
+        if rank < 4:
             raise ValueError("IndirectBlankStage design matrix is rank-deficient; vary peak areas across standards.")
 
-        theta, _, _, _ = np.linalg.lstsq(x_mat, y_vec, rcond=None)
-        c_hat, theta1, theta2 = float(theta[0]), float(theta[1]), float(theta[2])
-        if theta2 <= 0.0:
-            raise ValueError(f"Estimated indirect blank peak area must be positive (got A_blk={theta2:.4f}).")
+        beta, _, _, _ = np.linalg.lstsq(x_mat, y_vec, rcond=None)
+        c_hat, m_hat, theta1, theta2 = float(beta[0]), float(beta[1]), float(beta[2]), float(beta[3])
+        if abs(m_hat) < 1e-12:
+            raise ValueError("Estimated indirect blank scale slope is zero.")
+        a_blk_hat = theta2 / m_hat
+        if a_blk_hat <= 0.0:
+            raise ValueError(f"Estimated indirect blank peak area must be positive (got A_blk={a_blk_hat:.4f}).")
 
-        residuals = y_vec - (x_mat @ theta)
+        residuals = y_vec - (x_mat @ beta)
         rss = float(np.sum(residuals**2))
-        dof = len(y_vec) - 3
-        s2 = rss / dof if dof > 0 else 0.0
+        dof = len(y_vec) - 4
+        if dof > 0:
+            s2 = rss / dof
+            xtx = x_mat.T @ x_mat
+            try:
+                cov_beta = s2 * np.linalg.inv(xtx)
+            except np.linalg.LinAlgError:
+                cov_beta = s2 * np.linalg.pinv(xtx)
+        else:
+            cov_beta = np.zeros((4, 4), dtype=float)
 
-        xtx = x_mat.T @ x_mat
-        try:
-            cov = s2 * np.linalg.inv(xtx)
-        except np.linalg.LinAlgError:
-            cov = s2 * np.linalg.pinv(xtx)
-
-        d_blk_hat = (theta1 / theta2) + c_hat
-        grad = np.array([1.0, 1.0 / theta2, -theta1 / (theta2**2)], dtype=float)
-        var_a_blk = max(float(cov[2, 2]), 0.0)
-        var_d_blk = max(float(grad @ cov @ grad), 0.0)
+        d_blk_hat = c_hat + (theta1 / a_blk_hat)
+        jac = np.array(
+            [
+                [0.0, -theta2 / (m_hat**2), 0.0, 1.0 / m_hat],
+                [1.0, theta1 / theta2, m_hat / theta2, -(m_hat * theta1) / (theta2**2)],
+            ],
+            dtype=float,
+        )
+        cov_blk = jac @ cov_beta @ jac.T
+        var_a_blk = max(float(cov_blk[0, 0]), 0.0)
+        var_d_blk = max(float(cov_blk[1, 1]), 0.0)
 
         ss_tot = float(np.sum((y_vec - np.mean(y_vec)) ** 2))
         r2 = 1.0 - (rss / ss_tot) if ss_tot > 0 else 1.0
 
         self.resolved_area_column = area_col
-        self.mean_area = theta2
+        self.mean_area = float(a_blk_hat)
         self.std_area = float(np.sqrt(var_a_blk))
         self.sem_area = float(np.sqrt(var_a_blk))
         self.mean_delta = float(d_blk_hat)
@@ -285,13 +302,41 @@ class IndirectBlankStage(BlankStage):
         self.sem_delta = float(np.sqrt(var_d_blk))
         self.n_blanks = len(std_rows)
         self.machine_offset = c_hat
+        self.machine_scale = m_hat
         self.r_squared = float(r2)
+        self.dof = float(dof) if dof > 0 else float("inf")
+        self._param_cov_2x2 = cov_blk if dof > 0 else None
         return self
+
+    def get_parameter_covariance(self, param_names: Sequence[str]) -> Optional[np.ndarray]:
+        if self._param_cov_2x2 is not None and list(param_names) == ["a_blk", "d_blk"]:
+            return self._param_cov_2x2.copy()
+        return None
+
+    def compute_legacy_uncertainty(
+        self, group_df: pd.DataFrame, pre_stage_col: str, anchor_rows: pd.DataFrame
+    ) -> float:
+        if self._param_cov_2x2 is None or self.resolved_area_column not in group_df.columns:
+            return super().compute_legacy_uncertainty(group_df, pre_stage_col, anchor_rows)
+        a_raw_mean = float(group_df[self.resolved_area_column].mean())
+        d_raw_mean = float(group_df[pre_stage_col].mean())
+        a_net = a_raw_mean - self.mean_area
+        if a_net <= 0.0:
+            return 0.0
+        grad = np.array(
+            [
+                (a_raw_mean * (d_raw_mean - self.mean_delta)) / (a_net**2),
+                -self.mean_area / a_net,
+            ],
+            dtype=float,
+        )
+        return float(np.sqrt(max(0.0, float(grad @ self._param_cov_2x2 @ grad))))
 
     def export_params(self) -> Dict[str, Any]:
         params = super().export_params()
         params["method"] = "indirect_varying_mass"
         params["standards"] = list(self.resolved_standard_names)
         params["machine_offset"] = self.machine_offset
+        params["machine_scale"] = self.machine_scale
         params["r_squared"] = self.r_squared
         return params

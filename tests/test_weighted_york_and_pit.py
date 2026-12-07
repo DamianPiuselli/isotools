@@ -140,3 +140,10 @@ def test_pit_matrix_mismatch_alerts() -> None:
     assert not any(
         "Samp_Caff" in str(n) and "PIT Advisory" in r for n, r in zip(b_pit.alerts["sample_name"], reasons, strict=True)
     )
+
+
+def test_fit_york_rejects_invalid_correlation_coefficients() -> None:
+    from isotools import fit_york
+
+    with pytest.raises(ValueError, match="\\|r\\| < 1"):
+        fit_york([0.0, 10.0], [0.0, 10.0], [0.1, 0.1], [0.1, 0.1], r=[1.0, 0.0])

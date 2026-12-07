@@ -168,6 +168,8 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         # Processing & diagnostics state
         self.use_method_precision: bool = False
         self._anchor_counts: Dict[str, int] = {}
+        self._anchor_dofs: Dict[str, float] = {}
+        self._stage_type_a_terms: List[tuple[np.ndarray, float]] = []
         self.summary: Optional[pd.DataFrame] = None
         self.strategy: Optional[CalibrationStrategy] = None
         self._alerts: pd.DataFrame = pd.DataFrame(columns=["row", "sample_name", "reason"])
@@ -451,16 +453,19 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
     def set_anchors(self, names: List[str | ReferenceMaterial]):
         """Registers the standards used to BUILD the calibration curve."""
         self.anchors = self._resolve_standards(names)
+        self.summary = None
         self._warn_anchor_control_overlap()
 
     def set_controls(self, names: List[str | ReferenceMaterial]):
         """Registers standards used to CHECK accuracy (QC), not for fitting."""
         self.controls = self._resolve_standards(names)
+        self.summary = None
         self._warn_anchor_control_overlap()
 
     def set_drift_monitors(self, names: List[str | ReferenceMaterial]):
         """Registers standards used to monitor analytical DRIFT."""
         self.drift_monitors = self._resolve_standards(names)
+        self.summary = None
 
     def _resolve_standards(self, names: List[str | ReferenceMaterial]) -> Dict[str, ReferenceMaterial]:
         """Helper to look up standard objects from the registry or accept ReferenceMaterial instances."""
@@ -532,7 +537,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         """
         resolved_blank_id = blank_identifier
         if resolved_blank_id is None and self.profile is not None:
-            resolved_blank_id = self.profile.get_blank_identifier(self.config.target_column)
+            resolved_blank_id = self.profile.get_blank_identifier(self.config)
         if resolved_blank_id is None:
             warnings.warn(
                 "Calling apply_blank_correction() without 'blank_identifier' (or a LabProfile "
@@ -1054,22 +1059,51 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             "linearity": np.zeros(n_summary, dtype=np.float64),
             "drift": np.zeros(n_summary, dtype=np.float64),
         }
+        self._stage_type_a_terms = []
 
-        for param in param_specs:
-            if param.uncertainty <= 0 or np.isnan(param.uncertainty):
+        for stage in ordered_stages:
+            stage_params = stage.get_perturbation_params(summary_data)
+            active_params: List[PerturbationParam] = []
+            sens_cols: List[np.ndarray] = []
+            diffs_sq: List[np.ndarray] = []
+
+            for param in stage_params:
+                if param.uncertainty <= 0 or np.isnan(param.uncertainty):
+                    continue
+                step = min(param.uncertainty, param.max_step) if param.max_step is not None else param.uncertainty
+                if step <= 0:
+                    continue
+                p_plus = dict(base_params)
+                p_minus = dict(base_params)
+                p_plus[param.name] = param.value + step
+                p_minus[param.name] = param.value - step
+                half_diff = (eval_fn(p_plus) - eval_fn(p_minus)) / 2.0
+                if param.max_step is not None and step != param.uncertainty:
+                    half_diff_scaled = half_diff * (param.uncertainty / step)
+                else:
+                    half_diff_scaled = half_diff
+                active_params.append(param)
+                sens_cols.append(np.nan_to_num(half_diff / step, nan=0.0))
+                diffs_sq.append(np.nan_to_num(half_diff_scaled**2, nan=0.0))
+
+            if not active_params:
                 continue
-            step = min(param.uncertainty, param.max_step) if param.max_step is not None else param.uncertainty
-            if step <= 0:
-                continue
-            p_plus = dict(base_params)
-            p_minus = dict(base_params)
-            p_plus[param.name] = param.value + step
-            p_minus[param.name] = param.value - step
-            diff = (eval_fn(p_plus) - eval_fn(p_minus)) / 2.0
-            if param.max_step is not None and step != param.uncertainty:
-                diff = diff * (param.uncertainty / step)
-            bucket = category_vars.setdefault(param.category, np.zeros(n_summary, dtype=np.float64))
-            bucket += np.nan_to_num(diff**2, nan=0.0)
+
+            cov = stage.get_parameter_covariance([p.name for p in active_params])
+            if cov is not None and cov.shape == (len(active_params), len(active_params)):
+                sens_mat = np.column_stack(sens_cols)
+                stage_var = np.maximum(np.einsum("ni,ij,nj->n", sens_mat, cov, sens_mat), 0.0)
+                bucket = category_vars.setdefault(active_params[0].category, np.zeros(n_summary, dtype=np.float64))
+                bucket += stage_var
+                if np.isfinite(stage.dof) and stage.dof > 0:
+                    self._stage_type_a_terms.append((stage_var, float(stage.dof)))
+            else:
+                for param, p_var in zip(active_params, diffs_sq, strict=True):
+                    bucket = category_vars.setdefault(param.category, np.zeros(n_summary, dtype=np.float64))
+                    bucket += p_var
+                    p_dof = param.dof if np.isfinite(param.dof) else stage.dof
+                    if np.isfinite(p_dof) and p_dof > 0:
+                        self._stage_type_a_terms.append((p_var, float(p_dof)))
 
         summary_df["var_blank"] = category_vars["blank"]
         summary_df["var_linearity"] = category_vars["linearity"]
@@ -1129,6 +1163,18 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
         anchor_stats = anchor_rows.groupby("canonical_name")["working_value"].agg(["mean", "sem", "count"])
         self._anchor_counts = {str(k): int(v) for k, v in anchor_stats["count"].items()}
+        prec = self.config.method_precision if self.config.method_precision > 0 else 0.0
+        self._anchor_dofs = {}
+        for anc_name, row_stats in anchor_stats.iterrows():
+            n_k = int(row_stats["count"])
+            sem_raw = row_stats["sem"]
+            is_emp = (
+                (not use_method_precision)
+                and n_k >= 2
+                and pd.notna(sem_raw)
+                and (prec <= 0.0 or float(sem_raw) >= (prec / np.sqrt(n_k)) - 1e-12)
+            )
+            self._anchor_dofs[str(anc_name)] = float(n_k - 1) if is_emp else float("inf")
         _, anchor_stats["sem"] = self._compute_measurement_uncertainties(anchor_stats, use_method_precision)
 
         strategy.fit(anchor_stats, self.anchors)
@@ -1164,7 +1210,6 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
 
         # If elemental calibration was configured, attach elemental % columns
         if self.elemental_calibration_applied and self._elemental_params is not None:
-            self._execute_elemental_stage(**self._elemental_params)
             self._attach_elemental_to_summary()
 
         # If external sample metadata was registered, attach metadata columns
@@ -1220,8 +1265,7 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         """Returns the final client-ready table."""
         return self.get_report(round_decimals=2)
 
-    @property
-    def uncertainty_budget(self) -> pd.DataFrame:
+    def get_uncertainty_budget(self, round_decimals: Optional[int] = 2) -> pd.DataFrame:
         """
         Returns the detailed ISO 17025 uncertainty budget table showing the combined
         1-sigma uncertainty and the percentage variance contribution of each source:
@@ -1243,13 +1287,26 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             "pct_drift",
         ]
         available = [c for c in budget_cols if c in self.summary.columns]
-        return self.summary[available].round(2)
+        budget_df = self.summary[available].copy()
+        if round_decimals is not None:
+            budget_df = budget_df.round(round_decimals)
+        return budget_df
+
+    @property
+    def uncertainty_budget(self) -> pd.DataFrame:
+        """
+        Returns the detailed ISO 17025 uncertainty budget table rounded to 2 decimal places.
+        """
+        return self.get_uncertainty_budget(round_decimals=2)
 
     def get_qaqc(self, round_decimals: Optional[int] = 2) -> pd.DataFrame:
         """
-        Returns trueness report for the Control standards, including ISO Guide 33
-        normalized error (En_Score) accounting for both measurement and certificate uncertainty:
+        Returns trueness report for the Control standards, including the unsigned ISO Guide 33
+        k=2 normalized error (En_Score) accounting for both measurement and certificate uncertainty:
             En_Score = |Bias| / (2 * sqrt(u_combined^2 + u_true^2))
+
+        For signed ISO 13528 proficiency testing scores (z, z', zeta, E_n) with custom or
+        Welch-Satterthwaite coverage factors, pass `get_qaqc(round_decimals=None)` to `evaluate_pt_table()`.
         """
         if self.summary is None:
             raise RuntimeError("Run .process() before requesting QAQC.")
@@ -1266,14 +1323,20 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                 bias_val = float(row[target_col] - std_obj.d_true)
                 row["Bias"] = bias_val
                 u_bias = float(np.sqrt(row["combined_uncertainty"] ** 2 + std_obj.u_true**2))
-                if u_bias > 0:
+                if pd.isna(bias_val) or pd.isna(u_bias):
+                    en_score = float("nan")
+                    within_unc = False
+                elif u_bias > 0:
                     en_score = abs(bias_val) / (2.0 * u_bias)
+                    within_unc = bool(en_score <= 1.0)
                 elif bias_val == 0.0:
                     en_score = 0.0
+                    within_unc = True
                 else:
                     en_score = float("inf")
+                    within_unc = False
                 row["En_Score"] = en_score
-                row["Within_Unc"] = bool(en_score <= 1.0)
+                row["Within_Unc"] = within_unc
                 qc_rows.append(row)
 
         if not qc_rows:

@@ -103,6 +103,7 @@ CARBON_13C_MAPPING = {
     "Identifier 2": "sample_id_2",
     "Peak Nr": "peak_nr",
     "Amount": "amount",
+    "Area All": "area_all",
     "Comment": "comment",
     "d 13C/12C": "d13c",
     "R 13C/12C": "r13c",
@@ -151,7 +152,7 @@ WATER_H = SystemConfig(
     sample_peak_nr=3,
     method_precision=1.4,
     amplitude_column="amp_2",
-    absolute_range=(-400.0, 50.0),  # Maximum expected range in natural water samples
+    absolute_range=(-500.0, 100.0),  # Covers Antarctic precipitation through evaporated brines
     scale="VSMOW-SLAP",
     element_symbol="H",
 )

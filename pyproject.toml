@@ -25,11 +25,17 @@ dependencies = [
 requires-python = ">=3.10"
 
 [project.optional-dependencies]
+app = [
+    "streamlit>=1.38.0",
+]
 dev = [
     "pytest>=8.0",
     "ruff>=0.8.0",
     "mypy>=1.13.0",
 ]
+
+[project.scripts]
+isotools-app = "isotools.app.cli:main"
 
 [dependency-groups]
 dev = [
@@ -39,7 +45,7 @@ dev = [
 ]
 
 [tool.setuptools]
-packages = ["isotools", "isotools.metrology", "isotools.pipeline", "isotools.profiles", "isotools.readers", "isotools.reporting", "isotools.strategies", "isotools.utils"]
+packages = ["isotools", "isotools.app", "isotools.metrology", "isotools.pipeline", "isotools.profiles", "isotools.readers", "isotools.reporting", "isotools.strategies", "isotools.utils"]
 package-data = { "isotools.reporting" = ["templates/*.html"] }
 
 [tool.ruff]
@@ -57,6 +63,8 @@ warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
 module = [
+    "isotools.app.helpers",
+    "isotools.app.cli",
     "isotools.profiles.*",
     "isotools.readers.*",
     "isotools.pipeline.*",

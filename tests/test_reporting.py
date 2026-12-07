@@ -448,3 +448,31 @@ def test_v1_excel_and_html_reporting_new_stages_homogeneity_pt_and_profile(tmp_p
     assert "Profile Dual Lab" in dual_text
     assert "Piecewise Bracketing" in dual_text
     assert "Quadratic Polynomial" in dual_text
+
+    # Dual report falls back to batch2.profile if batch1.profile is None
+    b_brack.profile = None
+    batch.profile = LabProfile(name="Batch2 Fallback Lab")
+    dual_b2_path = tmp_path / "dual_b2_prof.html"
+    generate_dual_isotope_html_report(b_brack, batch, str(dual_b2_path))
+    assert "Batch2 Fallback Lab" in dual_b2_path.read_text(encoding="utf-8")
+
+    # Excel export writes "∞" (never IEEE inf) for pure Type B eff_dof and preserves unrounded budget
+    inf_xlsx = tmp_path / "inf_report.xlsx"
+    b_inf.save_report(str(inf_xlsx), round_decimals=None)
+    inf_res_df = pd.ExcelFile(inf_xlsx).parse("Results")
+    assert (inf_res_df["eff_dof"] == "∞").all()
+
+    # Matplotlib & HTML drift plots render quadratic and bracketing fits
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    ax_q = batch.plot_drift()
+    assert "Quadratic" in ax_q.get_legend().get_title().get_text() or len(ax_q.lines) >= 1
+    plt.close("all")
+    ax_b = b_brack.plot_drift()
+    assert len(ax_b.lines) >= 1
+    plt.close("all")
+    assert "Quadratic Fit" in html_text
+    assert "Bracketing" in brack_html_path.read_text(encoding="utf-8")

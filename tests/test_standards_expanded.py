@@ -127,4 +127,4 @@ def test_strict_one_sigma_and_primary_scale_separation():
     # IAEA-601 separated from generic Benzoic Acid; SRM1649A carries certified mass_fraction unc
     assert get_standard("IAEA-601", target_column="d13c") is IAEA601_C
     assert get_standard("ac benzoico", target_column="d13c") is BENZOIC_ACID_C
-    assert SRM1649A.u_mass_fraction == pytest.approx(0.19)
+    assert SRM1649A.u_mass_fraction == pytest.approx(0.095)

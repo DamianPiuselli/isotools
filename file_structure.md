@@ -9,7 +9,8 @@ isotools/
 ├── .github/
 │   └── workflows/
 │       ├── main.yml            # CI test runner (pytest across Python 3.10–3.13)
-│       └── lint.yml            # CI lint & typecheck (ruff + mypy)
+│       ├── lint.yml            # CI lint & typecheck (ruff + mypy)
+│       └── pages.yml           # Build & deploy zero-install stlite WASM workbench
 ├── docs/                       # Conceptual, mathematical & spec documentation
 │   ├── specs/
 │   │   ├── PR_1_1_standards_and_lab_profiles.md
@@ -21,6 +22,7 @@ isotools/
 │   │   ├── PR_3_1_expanded_and_mc_uncertainty.md
 │   │   ├── PR_3_2_homogeneity_and_outliers.md
 │   │   ├── PR_3_3_westgard_cusum_pt.md
+│   │   ├── PR_4_1_interactive_workbench_and_recipes.md
 │   │   └── TEMPLATE.md         # 1-page FIRMS/GUM metrological spec template
 │   ├── calibration_and_uncertainty.md
 │   ├── concepts_and_workflow.md
@@ -75,6 +77,11 @@ isotools/
 │       └── Indirect_York_15N_Report.html
 ├── isotools/                   # Main package source
 │   ├── __init__.py
+│   ├── app/                    # Interactive Streamlit / stlite WASM analyst workbench
+│   │   ├── __init__.py
+│   │   ├── cli.py              # `isotools-app` local launcher
+│   │   ├── helpers.py          # Pure-Python cues, Plotly figures, byte I/O, demos
+│   │   └── streamlit_app.py    # Guided 5-tab CF-IRMS workbench UI
 │   ├── core.py                 # The 'Batch' controller & canonical CF-IRMS pipeline
 │   ├── config.py               # System configurations (NITROGEN, WATER_H, WATER_O, CARBON_13C, SULFUR_34S)
 │   ├── diagnostics.py          # Automated outlier, area/amplitude, and extrapolation diagnostics
@@ -93,9 +100,10 @@ isotools/
 │   │   ├── linearity.py
 │   │   └── memory.py
 │   ├── plotting.py             # Matplotlib drift and calibration diagnostic plots
-│   ├── profiles/               # External TOML LabProfile loader & SystemConfig overrides
+│   ├── profiles/               # External TOML LabProfile & RunRecipe loaders
 │   │   ├── __init__.py
-│   │   └── profile.py
+│   │   ├── profile.py
+│   │   └── recipe.py
 │   ├── qaqc_log.py             # Long-term QA/QC CSV logger & Shewhart control charts
 │   ├── readers/                # Pluggable sequence readers (Isodat Excel, CSV/TSV, DataFrame)
 │   │   ├── __init__.py
@@ -121,6 +129,10 @@ isotools/
 │       ├── __init__.py
 │       ├── readers.py          # Deprecated v0.x shim forwarding IsodatReader
 │       └── kragten.py          # Numerical Kragten uncertainty propagation & variance budgets
+├── scripts/
+│   └── build_wasm_site.py      # Builds wheel + static stlite WASM bundle (_site/)
+├── web/
+│   └── index.html              # stlite WASM browser entrypoint template
 ├── tests/                      # Unit, golden & integration test suite
 │   ├── __init__.py
 │   ├── golden/

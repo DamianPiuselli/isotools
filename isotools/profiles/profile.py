@@ -58,21 +58,17 @@ class LabProfile:
     source_path: Optional[Path] = None
 
     @classmethod
-    def from_toml(cls, filepath: Union[str, Path]) -> "LabProfile":
-        """
-        Loads and validates a LabProfile from a TOML file.
-        Relative `logo_path` entries are resolved relative to the TOML file's directory.
-        """
-        path = Path(filepath)
-        if not path.exists():
-            raise FileNotFoundError(f"Lab profile TOML file not found: {path}")
-
-        with path.open("rb") as f:
-            raw: Dict[str, Any] = tomllib.load(f)
-
+    def _from_dict(
+        cls,
+        raw: Dict[str, Any],
+        source_label: str,
+        base_dir: Optional[Path] = None,
+        source_path: Optional[Path] = None,
+    ) -> "LabProfile":
+        """Validates and constructs a LabProfile from a parsed TOML dictionary."""
         lab_section = raw.get("lab")
         if not isinstance(lab_section, dict) or not str(lab_section.get("name", "")).strip():
-            raise ValueError(f"Lab profile '{path}' must define a non-empty [lab].name string.")
+            raise ValueError(f"Lab profile '{source_label}' must define a non-empty [lab].name string.")
 
         name = str(lab_section["name"]).strip()
         short_name_raw = lab_section.get("short_name")
@@ -85,14 +81,14 @@ class LabProfile:
         logo_raw = lab_section.get("logo_path")
         if logo_raw is not None and str(logo_raw).strip():
             logo_candidate = Path(str(logo_raw).strip())
-            if not logo_candidate.is_absolute():
-                logo_candidate = (path.resolve().parent / logo_candidate).resolve()
+            if not logo_candidate.is_absolute() and base_dir is not None:
+                logo_candidate = (base_dir / logo_candidate).resolve()
             logo_path = str(logo_candidate)
 
         systems: Dict[str, SystemProfileOverride] = {}
         systems_section = raw.get("systems", {})
         if not isinstance(systems_section, dict):
-            raise ValueError(f"Lab profile '{path}' [systems] section must be a table.")
+            raise ValueError(f"Lab profile '{source_label}' [systems] section must be a table.")
 
         for sys_key, sys_cfg in systems_section.items():
             if not isinstance(sys_cfg, dict):
@@ -122,14 +118,16 @@ class LabProfile:
         standards: List[ReferenceMaterial] = []
         standards_section = raw.get("standards", [])
         if not isinstance(standards_section, list):
-            raise ValueError(f"Lab profile '{path}' [[standards]] entries must form an array of tables.")
+            raise ValueError(f"Lab profile '{source_label}' [[standards]] entries must form an array of tables.")
 
         for idx, std_cfg in enumerate(standards_section):
             if not isinstance(std_cfg, dict):
-                raise ValueError(f"Standard entry #{idx} in '{path}' must be a table.")
+                raise ValueError(f"Standard entry #{idx} in '{source_label}' must be a table.")
             for required_key in ("name", "d_true", "u_true"):
                 if required_key not in std_cfg:
-                    raise ValueError(f"Standard entry #{idx} in '{path}' missing required key '{required_key}'.")
+                    raise ValueError(
+                        f"Standard entry #{idx} in '{source_label}' missing required key '{required_key}'."
+                    )
 
             aliases_raw = std_cfg.get("aliases", [])
             aliases = [str(a) for a in aliases_raw] if aliases_raw else []
@@ -161,8 +159,30 @@ class LabProfile:
             default_blank_identifier=default_blank_identifier,
             standards=standards,
             systems=systems,
-            source_path=path.resolve(),
+            source_path=source_path,
         )
+
+    @classmethod
+    def from_toml_text(cls, content: str, source_name: str = "<string>") -> "LabProfile":
+        """Loads and validates a LabProfile directly from a TOML string."""
+        raw: Dict[str, Any] = tomllib.loads(content)
+        return cls._from_dict(raw, source_label=source_name, base_dir=None, source_path=None)
+
+    @classmethod
+    def from_toml(cls, filepath: Union[str, Path]) -> "LabProfile":
+        """
+        Loads and validates a LabProfile from a TOML file.
+        Relative `logo_path` entries are resolved relative to the TOML file's directory.
+        """
+        path = Path(filepath)
+        if not path.exists():
+            raise FileNotFoundError(f"Lab profile TOML file not found: {path}")
+
+        with path.open("rb") as f:
+            raw: Dict[str, Any] = tomllib.load(f)
+
+        resolved = path.resolve()
+        return cls._from_dict(raw, source_label=str(path), base_dir=resolved.parent, source_path=resolved)
 
     def _resolve_system_override(self, config: SystemConfig) -> Optional[SystemProfileOverride]:
         """Looks up a SystemProfileOverride matching config target_column, name, or element_symbol."""
@@ -198,9 +218,13 @@ class LabProfile:
 
         return replace(config, **updates)
 
-    def get_blank_identifier(self, target_column: Optional[str] = None) -> Optional[str]:
+    def get_blank_identifier(self, target_column: Optional[Union[str, SystemConfig]] = None) -> Optional[str]:
         """Returns system-specific blank identifier if configured, else default_blank_identifier."""
-        if target_column:
+        if isinstance(target_column, SystemConfig):
+            override = self._resolve_system_override(target_column)
+            if override is not None and override.blank_identifier:
+                return override.blank_identifier
+        elif isinstance(target_column, str) and target_column.strip():
             override = self.systems.get(target_column.strip().lower())
             if override is not None and override.blank_identifier:
                 return override.blank_identifier

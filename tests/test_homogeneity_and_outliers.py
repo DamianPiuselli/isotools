@@ -126,6 +126,20 @@ def test_cochran_grubbs_and_dixon_outlier_tests():
     assert g_clean.is_outlier is False
     assert g_clean.flagged_index is None
 
+    # One-sided Grubbs tests (alternative='max' and 'min') preserve nominal Type I error
+    g_upper = grubbs_test([10.0, 10.1, 9.9, 10.05, 14.8], alpha=0.05, alternative="max")
+    assert g_upper.is_outlier is True
+    assert g_upper.flagged_index == 4
+    g_lower_on_high = grubbs_test([10.0, 10.1, 9.9, 10.05, 14.8], alpha=0.05, alternative="min")
+    assert g_lower_on_high.is_outlier is False
+
+    rng = np.random.default_rng(123)
+    false_pos = sum(grubbs_test(rng.normal(0.0, 1.0, 6), alpha=0.05, alternative="max").is_outlier for _ in range(2000))
+    assert 0.025 <= (false_pos / 2000.0) <= 0.075
+
+    with pytest.warns(DeprecationWarning, match="two_sided=False"):
+        grubbs_test([10.0, 10.1, 9.9, 10.05, 14.8], alpha=0.05, two_sided=False)
+
     # Dixon Q test (Rorabacher N=5 at alpha=0.05 -> q_crit = 0.710)
     d_vals = [10.0, 10.2, 10.1, 10.3, 12.5]
     d_res = dixon_q_test(d_vals, alpha=0.05)

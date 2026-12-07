@@ -13,6 +13,7 @@ from isotools import (
     Batch,
     BracketingDriftStage,
     IndirectBlankStage,
+    MultiPointLinear,
     QuadraticDriftStage,
     TwoPointLinear,
 )
@@ -158,3 +159,70 @@ def test_quadratic_drift_recovery_and_validation() -> None:
 
     with pytest.raises(ValueError, match="Unknown drift correction method"):
         batch.apply_drift_correction("USGS34", method="cubic")
+
+
+def test_indirect_blank_scale_stretch_and_correlated_covariance() -> None:
+    """Verify 4-parameter IndirectBlankStage recovers exact A_blk and d_blk under non-unit scale slopes."""
+    a_blk_true = 0.45
+    d_blk_true = -18.0
+    for slope in (0.95, 1.06):
+        intercept = 1.25
+
+        def raw_meas(a_net: float, t_true: float, m: float = slope, b: float = intercept) -> float:
+            a_raw = a_net + a_blk_true
+            return (a_net * (m * t_true + b) + a_blk_true * d_blk_true) / a_raw
+
+        rows = [
+            {"Row": 1, "Identifier 1": "USGS40", "Peak Nr": 2, "d 15N/14N": raw_meas(6.0, -4.52), "Area 28": 6.45},
+            {"Row": 2, "Identifier 1": "USGS40", "Peak Nr": 2, "d 15N/14N": raw_meas(18.0, -4.52), "Area 28": 18.45},
+            {"Row": 3, "Identifier 1": "IAEA-N1", "Peak Nr": 2, "d 15N/14N": raw_meas(8.0, 0.4), "Area 28": 8.45},
+            {"Row": 4, "Identifier 1": "IAEA-N1", "Peak Nr": 2, "d 15N/14N": raw_meas(22.0, 0.4), "Area 28": 22.45},
+            {"Row": 5, "Identifier 1": "USGS41a", "Peak Nr": 2, "d 15N/14N": raw_meas(7.0, 47.55), "Area 28": 7.45},
+            {"Row": 6, "Identifier 1": "USGS41a", "Peak Nr": 2, "d 15N/14N": raw_meas(20.0, 47.55), "Area 28": 20.45},
+            {"Row": 7, "Identifier 1": "SmallSample", "Peak Nr": 2, "d 15N/14N": raw_meas(2.0, 15.0), "Area 28": 2.45},
+        ]
+        batch = Batch.from_dataframe(pd.DataFrame(rows), NITROGEN)
+        batch.set_anchors(["USGS40", "IAEA-N1", "USGS41a"])
+        batch.apply_indirect_blank_correction(["USGS40", "IAEA-N1", "USGS41a"])
+        assert batch.blank_info is not None
+        assert batch.blank_info["mean_area"] == pytest.approx(a_blk_true, abs=1e-9)
+        assert batch.blank_info["mean_delta"] == pytest.approx(d_blk_true, abs=1e-9)
+        assert batch.blank_info["machine_scale"] == pytest.approx(slope, abs=1e-9)
+
+        batch.process(MultiPointLinear())
+        rep = batch.get_report(round_decimals=None)
+        assert rep.loc["SmallSample", "corrected_d15n"] == pytest.approx(15.0, abs=1e-8)
+
+
+def test_bracketing_drift_excluded_mid_block_non_unit_rows_and_clamping_alert() -> None:
+    """Verify BracketingDriftStage keeps blocks intact across excluded/non-unit rows and alerts on clamping."""
+    rows = [
+        {"Row": 10, "Identifier 1": "Sample_Before", "Peak Nr": 2, "d 15N/14N": 5.0},
+        {"Row": 20, "Identifier 1": "USGS34", "Peak Nr": 2, "d 15N/14N": -1.8},
+        {"Row": 30, "Identifier 1": "USGS34", "Peak Nr": 2, "d 15N/14N": 99.0},  # Will be excluded mid-block
+        {"Row": 40, "Identifier 1": "USGS34", "Peak Nr": 2, "d 15N/14N": -1.8},
+        {"Row": 50, "Identifier 1": "Sample_Mid", "Peak Nr": 2, "d 15N/14N": 11.0},
+        {"Row": 60, "Identifier 1": "USGS32", "Peak Nr": 2, "d 15N/14N": 181.0},
+        {"Row": 70, "Identifier 1": "USGS34", "Peak Nr": 2, "d 15N/14N": 0.2},
+        {"Row": 80, "Identifier 1": "USGS34", "Peak Nr": 2, "d 15N/14N": 0.2},
+    ]
+    batch = Batch.from_dataframe(pd.DataFrame(rows), NITROGEN)
+    batch.exclude_rows([30])
+    batch.set_anchors(["USGS32", "USGS34"])
+    batch.set_drift_monitors(["USGS34"])
+    batch.apply_drift_correction("USGS34", method="bracketing")
+
+    assert batch.drift_info is not None
+    # Two blocks (rows {20, 40} and {70, 80}), NOT split by excluded row 30 or step=10
+    assert batch.drift_info["n_blocks"] == 2
+
+    batch.process(TwoPointLinear())
+    clamped = batch.alerts[batch.alerts["reason"].str.contains("Bracketing Drift Clamped", na=False)]
+    assert not clamped.empty
+    assert "Sample_Before" in set(clamped["sample_name"])
+
+    # Legacy uncertainty method returns finite non-negative value
+    stage = batch.stages["drift"]
+    assert isinstance(stage, BracketingDriftStage)
+    u_leg = stage.compute_legacy_uncertainty(pd.DataFrame({"row": [50.0]}), "pre_drift_working_value", pd.DataFrame())
+    assert u_leg >= 0.0

@@ -3,7 +3,7 @@ Unit and integration tests for Carbon (13C) processing, blank mass-balance corre
 and double drop anomaly detection on atmospheric particulate sequences.
 """
 
-import os
+from pathlib import Path
 from unittest.mock import patch
 
 import pandas as pd
@@ -16,9 +16,74 @@ from isotools.strategies.normalization import SinglePointOffset
 
 # pylint: disable=redefined-outer-name
 
-DATA_DIR = "local_data/particulado_atmosferico"
-FILE_SEQ1 = os.path.join(DATA_DIR, "particulado seq 300626.xls")
-FILE_SEQ2 = os.path.join(DATA_DIR, "particulado seq 010726.xls")
+# pylint: disable=redefined-outer-name
+
+
+def _write_synthetic_particulate_seq(xlsx_path: Path, with_drop_anomaly: bool = True) -> Path:
+    """Builds a self-contained Isodat-formatted 13C Excel sequence in `xlsx_path`."""
+    # True blank: area = 1.50, d13c = -28.00; linearity slope = -0.020 per Area 44 unit (area_ref = 40.0)
+    a_blk, d_blk = 1.50, -28.00
+    lin_slope, a_ref = -0.020, 40.0
+
+    def raw_d(d_true: float, a_net: float) -> float:
+        a_raw = a_net + a_blk
+        d_pre = d_true + 0.50 + lin_slope * (a_raw - a_ref)  # +0.50 machine offset
+        return (a_net * d_pre + a_blk * d_blk) / a_raw
+
+    entries = [
+        # Rows 1-2: empty-capsule blanks
+        (1, "bco cap", 0.0, d_blk, a_blk, True),
+        (2, "bco cap", 0.0, d_blk, a_blk, True),
+        # Rows 3-6: benzoic acid linearity series (varying amounts/areas)
+        (3, "ac benzoico", 0.12, raw_d(-28.80, 18.5), 20.0, True),
+        (4, "ac benzoico", 0.24, raw_d(-28.80, 38.5), 40.0, True),
+        (5, "ac benzoico", 0.36, raw_d(-28.80, 58.5), 60.0, True),
+        (6, "ac benzoico", 0.48, raw_d(-28.80, 78.5), 80.0, True),
+        # Rows 7-8: 8541 anchor
+        (7, "8541", 0.15, raw_d(-16.05, 38.5), 40.0, True),
+        (8, "8541", 0.15, raw_d(-16.05, 38.5), 40.0, True),
+        # Row 9: particulate sample (exact expected blank-corrected working_value verified in test_blank_correction_seq2)
+        (9, "Particulate_PM10", 0.50, 7.0, 20.0, True),
+        (10, "Particulate_PM10", 0.50, 7.0, 20.0, True),
+    ]
+    if with_drop_anomaly:
+        entries.extend(
+            [
+                # Row 20: autosampler drop failure (no Peak Nr = 3 sample peak!)
+                (20, "Particulate_PM25", 0.45, -24.0, 20.0, False),
+                # Row 21: double drop immediately following Row 20 (>1.5x median response)
+                (21, "Particulate_PM25", 0.45, -23.5, 150.0, True),
+            ]
+        )
+
+    rows = []
+    for row_id, name, amt, d_val, area_val, has_sample_peak in entries:
+        # Reference gas peak (Peak Nr = 1)
+        rows.append(
+            {
+                "Row": row_id,
+                "Identifier 1": name,
+                "Peak Nr": 1,
+                "Amount": amt,
+                "d 13C/12C": 0.0,
+                "Ampl 44": 3000.0,
+                "Area 44": 30.0,
+            }
+        )
+        if has_sample_peak:
+            rows.append(
+                {
+                    "Row": row_id,
+                    "Identifier 1": name,
+                    "Peak Nr": 3,
+                    "Amount": amt,
+                    "d 13C/12C": d_val,
+                    "Ampl 44": area_val * 50.0,
+                    "Area 44": area_val,
+                }
+            )
+    pd.DataFrame(rows).to_excel(xlsx_path, index=False)
+    return xlsx_path
 
 
 def test_carbon_config_and_standards():
@@ -106,9 +171,9 @@ def test_blank_subtraction_non_positive_net_area_guard(mock_read):
     assert any("Blank Subtraction Invalid" in r for r in batch.alerts[batch.alerts["row"] == 3]["reason"].tolist())
 
 
-@pytest.mark.skipif(not os.path.exists(FILE_SEQ2), reason="Local particulate data files not present")
-def test_particulate_sequence_reading_and_double_drop_alerts():
-    batch = Batch(FILE_SEQ2, CARBON_13C)
+def test_particulate_sequence_reading_and_double_drop_alerts(tmp_path: Path):
+    xlsx_path = _write_synthetic_particulate_seq(tmp_path / "particulate_seq2.xlsx", with_drop_anomaly=True)
+    batch = Batch(str(xlsx_path), CARBON_13C)
     assert not batch.replicates.empty
     assert "d13c" in batch.replicates.columns
     assert "area_44" in batch.replicates.columns
@@ -125,9 +190,9 @@ def test_particulate_sequence_reading_and_double_drop_alerts():
     assert 21 in flagged_rows
 
 
-@pytest.mark.skipif(not os.path.exists(FILE_SEQ2), reason="Local particulate data files not present")
-def test_blank_correction_seq2():
-    batch = Batch(FILE_SEQ2, CARBON_13C)
+def test_blank_correction_seq2(tmp_path: Path):
+    xlsx_path = _write_synthetic_particulate_seq(tmp_path / "particulate_seq2.xlsx", with_drop_anomaly=True)
+    batch = Batch(str(xlsx_path), CARBON_13C)
     batch.exclude_rows([20, 21])
     batch.apply_blank_correction(blank_identifier="bco cap")
 
@@ -135,21 +200,23 @@ def test_blank_correction_seq2():
     assert batch.blank_info["identifier"] == "bco cap"
     assert "d_blank_corrected" in batch.replicates.columns
 
+    # Row 9: A_raw = 20.0, d_raw = 7.0, A_blk = 1.5, d_blk = -28.0
+    # d_corr = (20.0 * 7.0 - 1.5 * (-28.0)) / (20.0 - 1.5) = 182.0 / 18.5
     row9 = batch.replicates[batch.replicates["row"] == 9]
     assert not row9.empty
     d_corr_val = row9["working_value"].iloc[0]
-    assert pytest.approx(d_corr_val, abs=0.01) == 8.562
+    assert pytest.approx(d_corr_val, abs=1e-9) == 182.0 / 18.5
 
 
-@pytest.mark.skipif(not os.path.exists(FILE_SEQ1), reason="Local particulate data files not present")
-def test_full_carbon_pipeline():
-    batch = Batch(FILE_SEQ1, CARBON_13C)
-    batch.exclude_rows([1, 2, 3, 4, 5, 21])
+def test_full_carbon_pipeline(tmp_path: Path):
+    xlsx_path = _write_synthetic_particulate_seq(tmp_path / "particulate_seq1.xlsx", with_drop_anomaly=True)
+    batch = Batch(str(xlsx_path), CARBON_13C)
+    batch.exclude_rows([20, 21])
 
     batch.apply_blank_correction(blank_identifier="bco cap")
     batch.apply_linearity_correction(substance_name="ac benzoico")
     assert batch.linearity_correction_applied is True
-    assert batch.linearity_slope < 0.0
+    assert batch.linearity_slope == pytest.approx(-0.020, abs=1e-9)
 
     batch.set_anchors(["8541"])
     strategy = SinglePointOffset()
@@ -160,4 +227,4 @@ def test_full_carbon_pipeline():
     assert "corrected_d13c" in batch.summary.columns
 
     nist_corr = batch.summary.loc["NIST8541", "corrected_d13c"]
-    assert pytest.approx(nist_corr, abs=0.05) == -16.05
+    assert pytest.approx(nist_corr, abs=1e-9) == -16.05

@@ -3,6 +3,7 @@ FIRMS 3rd Edition metrology helpers for homogeneity ANOVA (ISO 13528 / ISO Guide
 sampling uncertainty combination, and classical outlier tests (Cochran, Grubbs, Dixon Q).
 """
 
+import warnings
 from dataclasses import dataclass
 from typing import Any, Literal, Mapping, Optional, Sequence
 
@@ -278,12 +279,33 @@ def cochran_test(groups: Sequence[ArrayLike] | np.ndarray, alpha: float = 0.05) 
     )
 
 
-def grubbs_test(values: ArrayLike, alpha: float = 0.05, two_sided: bool = True) -> OutlierTestResult:
+def grubbs_test(
+    values: ArrayLike,
+    alpha: float = 0.05,
+    two_sided: Optional[bool] = None,
+    alternative: Literal["two-sided", "max", "min"] = "two-sided",
+) -> OutlierTestResult:
     """
     Performs Grubbs' single-outlier test on `values` (`N >= 3`).
+    Supports two-sided (`alternative="two-sided"`) and valid one-sided upper/lower
+    tests (`alternative="max"` or `"min"`).
     """
     if not 0.0 < alpha < 1.0:
         raise ValueError(f"alpha must lie strictly between 0 and 1 (got {alpha}).")
+    if alternative not in ("two-sided", "max", "min"):
+        raise ValueError(f"alternative must be 'two-sided', 'max', or 'min' (got {alternative!r}).")
+
+    if two_sided is not None:
+        if two_sided is False and alternative == "two-sided":
+            warnings.warn(
+                "Passing two_sided=False is deprecated; specify alternative='max' or "
+                "alternative='min' for a valid one-sided Grubbs test.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            alternative = "max"
+        elif two_sided is True and alternative != "two-sided":
+            raise ValueError("Conflicting arguments: two_sided=True with one-sided alternative.")
 
     x = np.asarray(values, dtype=float).ravel()
     n = len(x)
@@ -292,7 +314,7 @@ def grubbs_test(values: ArrayLike, alpha: float = 0.05, two_sided: bool = True) 
     if not np.all(np.isfinite(x)):
         raise ValueError("Input values contain non-finite entries.")
 
-    sides = 2 if two_sided else 1
+    sides = 2 if alternative == "two-sided" else 1
     p_tail = alpha / float(sides * n)
     t_crit = float(sp_stats.t.ppf(1.0 - p_tail, df=n - 2))
     g_crit = float(((n - 1) / np.sqrt(n)) * np.sqrt((t_crit**2) / (float(n - 2) + t_crit**2)))
@@ -311,9 +333,28 @@ def grubbs_test(values: ArrayLike, alpha: float = 0.05, two_sided: bool = True) 
             flagged_value=None,
         )
 
-    deviations = np.abs(x - mean)
-    idx_max = int(np.argmax(deviations))
-    g_stat = float(deviations[idx_max] / sd)
+    if alternative == "two-sided":
+        deviations = np.abs(x - mean)
+        idx_max = int(np.argmax(deviations))
+        g_stat = float(deviations[idx_max] / sd)
+    elif alternative == "max":
+        idx_max = int(np.argmax(x))
+        g_stat = float((x[idx_max] - mean) / sd)
+    else:
+        idx_max = int(np.argmin(x))
+        g_stat = float((mean - x[idx_max]) / sd)
+
+    if g_stat <= 0.0:
+        return OutlierTestResult(
+            test_name="Grubbs G",
+            statistic=g_stat,
+            critical_value=g_crit,
+            p_value=1.0,
+            alpha=alpha,
+            is_outlier=False,
+            flagged_index=None,
+            flagged_value=None,
+        )
 
     denom = float(n - 1) ** 2 - float(n) * (g_stat**2)
     if denom <= 0.0:

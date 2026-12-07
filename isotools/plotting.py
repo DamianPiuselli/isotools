@@ -8,6 +8,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import seaborn as sns
 
+from .pipeline.drift import BracketingDriftStage, QuadraticDriftStage
+
 
 def plot_batch_drift(batch, ax: Optional[plt.Axes] = None, use_working: bool = False) -> plt.Axes:
     """
@@ -41,34 +43,76 @@ def plot_batch_drift(batch, ax: Optional[plt.Axes] = None, use_working: bool = F
         zorder=3,
     )
 
-    stats_df = batch.check_drift(use_working=use_working)
-    for i, (name, row) in enumerate(stats_df.iterrows()):
-        group = drift_data[drift_data["canonical_name"] == name]
-        x = group["row"]
-        y = group[col_to_use]
-
-        slope = row["Slope"]
-        intercept = y.mean() - slope * x.mean()
-        x_range = np.array([x.min(), x.max()])
-        y_range = slope * x_range + intercept
-
-        ax.plot(x_range, y_range, linestyle="--", alpha=0.8, zorder=2, color="black")
-
+    drift_stage = batch.stages.get("drift") if (not use_working and hasattr(batch, "stages")) else None
+    if isinstance(drift_stage, QuadraticDriftStage):
+        x_q = np.linspace(float(drift_data["row"].min()), float(drift_data["row"].max()), 100)
+        dr = x_q - drift_stage.r_ref
+        y_q = drift_stage.c0 + drift_stage.c1 * dr + drift_stage.c2 * (dr**2)
+        ax.plot(x_q, y_q, linestyle="--", alpha=0.8, zorder=2, color="black")
+        mon_name = drift_stage.resolved_monitor or drift_stage.monitor_name
         txt = (
-            f"{name}:\n\n"
-            f"  y = {slope:.3f}x + {intercept:.3f}\n"
-            f"  Slope CI 95%: {slope:.3f} ± {row['CI_95']:.3f}\n"
-            f"  R² = {row['R_squared']:.3f}, p = {row['p_value']:.3f}"
+            f"{mon_name} (Quadratic):\n"
+            f"  y = {drift_stage.c0:.3f} + {drift_stage.c1:.4f}(r - {drift_stage.r_ref:.1f})\n"
+            f"      + {drift_stage.c2:.5f}(r - {drift_stage.r_ref:.1f})²\n"
+            f"  R² = {drift_stage.r_squared:.3f}"
         )
-
         ax.annotate(
             txt,
-            xy=(0.02, 0.95 - i * 0.15),
+            xy=(0.02, 0.95),
             xycoords="axes fraction",
             fontsize=9,
             bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="black", alpha=0.8),
             verticalalignment="top",
         )
+    elif isinstance(drift_stage, BracketingDriftStage) and len(drift_stage.block_rows) >= 2:
+        ax.plot(
+            drift_stage.block_rows,
+            drift_stage.block_means,
+            linestyle="--",
+            marker="D",
+            alpha=0.8,
+            zorder=2,
+            color="black",
+        )
+        mon_name = drift_stage.resolved_monitor or drift_stage.monitor_name
+        txt = f"{mon_name}:\n  Piecewise Bracketing ({len(drift_stage.block_rows)} blocks)"
+        ax.annotate(
+            txt,
+            xy=(0.02, 0.95),
+            xycoords="axes fraction",
+            fontsize=9,
+            bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="black", alpha=0.8),
+            verticalalignment="top",
+        )
+    else:
+        stats_df = batch.check_drift(use_working=use_working)
+        for i, (name, row) in enumerate(stats_df.iterrows()):
+            group = drift_data[drift_data["canonical_name"] == name]
+            x = group["row"]
+            y = group[col_to_use]
+
+            slope = row["Slope"]
+            intercept = y.mean() - slope * x.mean()
+            x_range = np.array([x.min(), x.max()])
+            y_range = slope * x_range + intercept
+
+            ax.plot(x_range, y_range, linestyle="--", alpha=0.8, zorder=2, color="black")
+
+            txt = (
+                f"{name}:\n\n"
+                f"  y = {slope:.3f}x + {intercept:.3f}\n"
+                f"  Slope CI 95%: {slope:.3f} ± {row['CI_95']:.3f}\n"
+                f"  R² = {row['R_squared']:.3f}, p = {row['p_value']:.3f}"
+            )
+
+            ax.annotate(
+                txt,
+                xy=(0.02, 0.95 - i * 0.15),
+                xycoords="axes fraction",
+                fontsize=9,
+                bbox=dict(boxstyle="round,pad=0.3", fc="white", ec="black", alpha=0.8),
+                verticalalignment="top",
+            )
 
     ax.set_title(f"Analytical Drift: {batch.config.name}", fontsize=12, fontweight="bold")
     ax.set_xlabel("Injection (Row)", fontsize=10)

@@ -189,3 +189,75 @@ def test_top_down_nordtest_uncertainty_from_log_and_dataframe(tmp_path):
 
     with pytest.raises(ValueError, match="at least 2"):
         compute_top_down_uncertainty(rows.iloc[:1], "IAEA-600")
+
+    # NaN entries in log must be filtered out rather than poisoning Nordtest estimate
+    rows_nan = pd.concat(
+        [rows, pd.DataFrame([{**rows.iloc[0].to_dict(), "measured_value": float("nan"), "bias": float("nan")}])],
+        ignore_index=True,
+    )
+    res_nan = compute_top_down_uncertainty(rows_nan, "IAEA-600", target_column="d15n", k=2.0)
+    assert res_nan.n_runs == len(measured_vals)
+    assert res_nan.u_combined == pytest.approx(expected_uc, rel=1e-12)
+
+
+def test_type_b_anchors_and_bracketing_dof_and_student_t_mc():
+    from isotools import WATER_H
+
+    # Pure Type B anchors (identical replicates floored by method_precision + Type B u_true)
+    # must yield eff_dof = inf and k = 1.95996...
+    df_ws = pd.DataFrame(
+        {
+            "row": [1, 2, 3, 4, 5, 6],
+            "sample_name": ["VSMOW2", "VSMOW2", "GISP", "GISP", "SampleA", "SampleA"],
+            "d2h": [0.0, 0.0, -189.5, -189.5, -95.0, -95.0],
+            "amp_2": [2000.0] * 6,
+        }
+    )
+    b_ws = Batch.from_dataframe(df_ws, WATER_H)
+    b_ws.set_anchors(["VSMOW2", "GISP"])
+    b_ws.process(TwoPointLinear())
+    assert np.isinf(b_ws.summary["eff_dof"]).all()
+    assert np.allclose(b_ws.summary["coverage_factor"], float(sp_stats.norm.ppf(0.975)), rtol=1e-12)
+
+    # 2-block BracketingDriftStage with 5 replicates/block (dof=4 each), NOT n_blocks - 1 = 1
+    df_br = pd.DataFrame(
+        {
+            "row": list(range(1, 16)),
+            "sample_name": ["IAEA-600"] * 5
+            + ["USGS40", "USGS40", "SampleA", "SampleA", "USGS41a", "USGS41a"]
+            + ["IAEA-600"] * 4,
+            "d15n": [1.0, 1.4, 0.6, 1.3, 0.7, -4.52, -4.50, 10.0, 10.05, 47.55, 47.50, 1.8, 2.2, 1.4, 1.9],
+            "amp_28": [2000.0] * 15,
+        }
+    )
+    b_br = Batch.from_dataframe(df_br, NITROGEN)
+    b_br.set_anchors(["USGS40", "USGS41a"])
+    b_br.set_drift_monitors(["IAEA-600"])
+    b_br.apply_drift_correction("IAEA-600", method="bracketing")
+    b_br.process(TwoPointLinear())
+    assert float(b_br.summary.loc["SampleA", "eff_dof"]) > 10.0
+
+    # coverage_factor invalid DoF check
+    with pytest.raises(ValueError, match="eff_dof"):
+        coverage_factor(0.0)
+
+    # Monte Carlo student_t distribution uses t-draws for empirical Type A (SD > method_precision)
+    df_emp = pd.DataFrame(
+        [
+            {"sample_name": "USGS40", "d15n": -4.90, "amp_28": 1500.0},
+            {"sample_name": "USGS40", "d15n": -4.50, "amp_28": 1500.0},
+            {"sample_name": "USGS40", "d15n": -4.10, "amp_28": 1500.0},
+            {"sample_name": "USGS41a", "d15n": 47.10, "amp_28": 1500.0},
+            {"sample_name": "USGS41a", "d15n": 47.55, "amp_28": 1500.0},
+            {"sample_name": "USGS41a", "d15n": 48.00, "amp_28": 1500.0},
+            {"sample_name": "Sample_A", "d15n": 11.70, "amp_28": 1500.0},
+            {"sample_name": "Sample_A", "d15n": 12.15, "amp_28": 1500.0},
+            {"sample_name": "Sample_A", "d15n": 12.60, "amp_28": 1500.0},
+        ]
+    )
+    batch = Batch.from_dataframe(df_emp, NITROGEN)
+    batch.set_anchors(["USGS40", "USGS41a"])
+    batch.process(TwoPointLinear())
+    mc_norm = propagate_monte_carlo(batch, n_trials=10_000, seed=7, distribution="normal")
+    mc_t = propagate_monte_carlo(batch, n_trials=10_000, seed=7, distribution="student_t")
+    assert mc_t.loc["Sample_A", "mc_half_width"] > mc_norm.loc["Sample_A", "mc_half_width"]

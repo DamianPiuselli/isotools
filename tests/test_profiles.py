@@ -277,3 +277,13 @@ def test_water_pipelines_with_lih_profile_match_golden_without_deprecation() -> 
 
     _assert_nested_approx(_extract_snapshot(b_h), snapshots["water_2h"], "water_2h_profile")
     _assert_nested_approx(_extract_snapshot(b_o), snapshots["water_18o"], "water_18o_profile")
+
+
+def test_profile_get_blank_identifier_resolves_element_and_name_keys() -> None:
+    prof = LabProfile(
+        name="ElemKeyLab",
+        systems={"n": SystemProfileOverride(method_precision=0.08, blank_identifier="TinBlank")},
+    )
+    cfg = prof.apply_to_config(NITROGEN)
+    assert cfg.method_precision == pytest.approx(0.08)
+    assert prof.get_blank_identifier(cfg) == "TinBlank"

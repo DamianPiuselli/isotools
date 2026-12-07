@@ -334,3 +334,21 @@ def test_elemental_calibration_scoping_no_control_or_alias_hijack(mock_read):
     batch.calibrate_elemental_composition(standards={"Acetanilide": 71.09})
     assert batch.elemental_info["n_standards"] == 1
     assert batch.elemental_info["k_factor"] == pytest.approx(0.7109 / 999.0)
+
+
+def test_elemental_non_positive_net_area_yields_nan() -> None:
+    """Samples with area_net <= 0 after blank subtraction must report NaN %C, not negative values."""
+    df = pd.DataFrame(
+        [
+            {"row": 1, "sample_name": "Blank", "peak_nr": 3, "d13c": -25.0, "area_44": 2.0, "amount": 0.0},
+            {"row": 2, "sample_name": "USGS40", "peak_nr": 3, "d13c": -26.39, "area_44": 42.82, "amount": 1.0},
+            {"row": 3, "sample_name": "USGS40", "peak_nr": 3, "d13c": -26.39, "area_44": 42.82, "amount": 1.0},
+            {"row": 4, "sample_name": "TooSmall", "peak_nr": 3, "d13c": -24.0, "area_44": 1.5, "amount": 1.0},
+        ]
+    )
+    batch = Batch.from_dataframe(df, CARBON_13C)
+    batch.set_anchors(["USGS40"])
+    batch.apply_blank_correction("Blank")
+    batch.calibrate_elemental_composition()
+    too_small_pct = batch.replicates.loc[batch.replicates["sample_name"] == "TooSmall", "weight_pct_C"].iloc[0]
+    assert np.isnan(too_small_pct)

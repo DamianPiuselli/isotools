@@ -17,6 +17,8 @@ from PIL import Image
 from plotly.offline import get_plotlyjs
 from scipy import stats as sp_stats
 
+from ..pipeline.drift import BracketingDriftStage, QuadraticDriftStage
+
 
 def _get_logo_base64(logo_path: Optional[str] = None) -> Optional[str]:
     """Loads and encodes a custom laboratory logo as a base64 Data URI."""
@@ -130,7 +132,68 @@ def _create_drift_plot(batch) -> str:  # pylint: disable=too-many-locals,too-man
         )
 
     # 3. Add trendlines and annotations
-    if batch.drift_monitors:
+    drift_stage = batch.stages.get("drift") if hasattr(batch, "stages") else None
+    if isinstance(drift_stage, QuadraticDriftStage) and not monitors.empty:
+        x_q = np.linspace(float(monitors["row"].min()), float(monitors["row"].max()), 100)
+        dr = x_q - drift_stage.r_ref
+        y_q = drift_stage.c0 + drift_stage.c1 * dr + drift_stage.c2 * (dr**2)
+        mon_name = drift_stage.resolved_monitor or drift_stage.monitor_name
+        fig.add_trace(
+            go.Scatter(
+                x=x_q.tolist(),
+                y=y_q.tolist(),
+                mode="lines",
+                name=f"{mon_name} Quadratic Fit",
+                line=dict(dash="dash", width=2),
+                hoverinfo="skip",
+            )
+        )
+        eq_text = (
+            f"{mon_name} (Quadratic):<br>"
+            f"y = {drift_stage.c0:.3f} + {drift_stage.c1:.4f}(r - {drift_stage.r_ref:.1f}) "
+            f"+ {drift_stage.c2:.5f}(r - {drift_stage.r_ref:.1f})²<br>"
+            f"R² = {drift_stage.r_squared:.4f}"
+        )
+        fig.add_annotation(
+            xref="paper",
+            yref="paper",
+            x=0.02,
+            y=0.98,
+            text=eq_text,
+            showarrow=False,
+            align="left",
+            bgcolor="rgba(255, 255, 255, 0.7)",
+            bordercolor="black",
+            borderwidth=1,
+            font=dict(size=10),
+        )
+    elif isinstance(drift_stage, BracketingDriftStage) and len(drift_stage.block_rows) >= 2:
+        mon_name = drift_stage.resolved_monitor or drift_stage.monitor_name
+        fig.add_trace(
+            go.Scatter(
+                x=drift_stage.block_rows.tolist(),
+                y=drift_stage.block_means.tolist(),
+                mode="lines+markers",
+                name=f"{mon_name} Bracketing",
+                line=dict(dash="dash", width=2),
+                marker=dict(size=9, symbol="diamond"),
+                hoverinfo="skip",
+            )
+        )
+        fig.add_annotation(
+            xref="paper",
+            yref="paper",
+            x=0.02,
+            y=0.98,
+            text=f"{mon_name}: Piecewise Bracketing ({len(drift_stage.block_rows)} blocks)",
+            showarrow=False,
+            align="left",
+            bgcolor="rgba(255, 255, 255, 0.7)",
+            bordercolor="black",
+            borderwidth=1,
+            font=dict(size=10),
+        )
+    elif batch.drift_monitors:
         stats_df = batch.check_drift(use_working=False)
         for i, (name, stats) in enumerate(stats_df.iterrows()):
             monitor_rows = monitors[monitors["canonical_name"] == name]["row"]
@@ -884,7 +947,9 @@ def generate_dual_isotope_html_report(  # pylint: disable=too-many-arguments,too
     """
     Renders two processed Batch objects into a unified ISO 17025 Dual Isotope HTML report.
     """
-    active_profile = profile if profile is not None else getattr(batch1, "profile", None)
+    active_profile = (
+        profile if profile is not None else (getattr(batch1, "profile", None) or getattr(batch2, "profile", None))
+    )
     resolved_lab_name = lab_name if lab_name is not None else (active_profile.name if active_profile else None)
     resolved_logo_path = logo_path if logo_path is not None else (active_profile.logo_path if active_profile else None)
 

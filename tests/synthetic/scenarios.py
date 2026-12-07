@@ -236,12 +236,12 @@ def build_indirect_blank_york_scenario(
             InjectionSpec("Unknown_IB_2", 24.80, net_area=12.0),
             InjectionSpec("Unknown_IB_2", 24.80, net_area=18.0),
         ]
-        # Scale slope = 1.0 makes IndirectBlankStage exact (c = intercept = +1.25)
+        # Realistic non-unit scale stretch (slope=0.96, intercept=+1.25)
         return simulate_sequence(
             SyntheticRunSpec(
                 config=NITROGEN,
                 injections=injs,
-                scale=ScaleDistortion(slope=1.0, intercept=1.25),
+                scale=ScaleDistortion(slope=0.96, intercept=1.25),
                 blank=BlankDistortion(area=0.45, delta=-18.0),
                 noise_sd=0.05 if noise else 0.0,
                 seed=seed,

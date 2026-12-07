@@ -26,7 +26,7 @@ $$
 $$
 
 ### GUM-S1 Monte Carlo (`propagate_monte_carlo`)
-Draws $M$ joint random realizations across active pre-calibration stage `PerturbationParam`s, anchor measured means $\mathcal{N}(r_k, u_{r,k})$, anchor certified values $\mathcal{N}(T_k, u_{T,k})$, and sample measurement means $\mathcal{N}(r_s, u_{\text{meas}, s})$, evaluating the end-to-end calibration pipeline for each trial to obtain `mc_mean`, `mc_std`, and quantile intervals `[mc_ci_low, mc_ci_high]`.
+Draws $M$ joint random realizations across active pre-calibration stage `PerturbationParam`s (using multivariate draws when stage parameter covariances are present), anchor measured means, anchor certified values $\mathcal{N}(T_k, u_{T,k})$, and sample measurement means, evaluating the end-to-end calibration pipeline for each trial to obtain `mc_mean`, `mc_std`, and quantile intervals `[mc_ci_low, mc_ci_high]`. Supports `distribution="normal"` (default) and `distribution="student_t"` (shifted/scaled $t_{\nu}$ draws for small-$n$ Type A inputs per JCGM 101:2008 §6.4.9).
 
 ### Top-Down / Nordtest TR 537 (`compute_top_down_uncertainty`)
 From $n \ge 2$ longitudinal QC runs of a control standard with certified $1\sigma$ uncertainty $u_{C_{\text{ref}}}$:
@@ -43,7 +43,7 @@ $$
   - `welch_satterthwaite(u_components, dofs) -> Tuple[float, float]`
   - `coverage_factor(eff_dof, confidence=0.95, fixed_k=None) -> float`
   - `compute_batch_expanded_uncertainty(batch, confidence=0.95, fixed_k=None) -> pd.DataFrame`
-  - `propagate_monte_carlo(batch, n_trials=10_000, seed=None, confidence=0.95) -> pd.DataFrame`
+  - `propagate_monte_carlo(batch, n_trials=10_000, seed=None, confidence=0.95, distribution="normal") -> pd.DataFrame`
   - `TopDownUncertaintyResult` dataclass & `compute_top_down_uncertainty(qc_source, standard_name, u_cref=None, target_column=None, k=2.0) -> TopDownUncertaintyResult`
 - `Batch.process()` populates `expanded_uncertainty`, `coverage_factor`, and `eff_dof` on `batch.summary` alongside `combined_uncertainty`.
 - `Batch.get_report(round_decimals=2, include_expanded=True)` exposes `expanded_uncertainty`, `coverage_factor`, and `eff_dof` by default (opt-out via `include_expanded=False`).
@@ -52,7 +52,7 @@ $$
 
 ## 4. Edge Cases, Guards & Diagnostic Alerts
 
-- Type B components (`method_precision` floor, `u_true`, manual slopes) contribute $\nu_i = \infty$ (zero denominator term); when all components are Type B, $\nu_{\text{eff}} = \infty$ and $k = z_{(1+p)/2} \approx 1.96$.
+- Type B components (`method_precision` floor, `u_true`, manual slopes) contribute $\nu_i = \infty$ (zero denominator term) and are strictly separated from Type A anchor measurement SEMs (`_anchor_dofs`) and stage Type A fits; when all components are Type B, $\nu_{\text{eff}} = \infty$ and $k = z_{(1+p)/2} \approx 1.96$.
 - `propagate_monte_carlo` safely bounds sampled `a_blk` strictly below the minimum observed raw peak area so $A_{\text{net}} \gt 0$.
 - `compute_top_down_uncertainty` requires at least $n = 2$ historical QC entries.
 

@@ -155,10 +155,12 @@ class TwoPointLinear(CalibrationStrategy):  # pylint: disable=too-many-instance-
         """Runs Kragten propagation and records variance budget components."""
         var_meas_list = []
         var_anchors_list = []
+        var_r1_list = []
+        var_r2_list = []
 
         curve_params = [self.r1, self.r2, self.t1, self.t2]
         curve_uncs = [self.u_r1, self.u_r2, self.u_t1, self.u_t2]
-        param_names = ["measurement", "anchors", "anchors", "anchors", "anchors"]
+        param_names = ["measurement", "r1", "r2", "t", "t"]
         unc_col = "u_measurement" if "u_measurement" in summary_df.columns else "sem"
 
         def prediction_model(args):
@@ -178,8 +180,14 @@ class TwoPointLinear(CalibrationStrategy):  # pylint: disable=too-many-instance-
                 param_names=param_names,
             )
             var_meas_list.append(contribs["measurement"])
-            var_anchors_list.append(contribs["anchors"])
+            var_r1_list.append(contribs["r1"])
+            var_r2_list.append(contribs["r2"])
+            var_anchors_list.append(contribs["r1"] + contribs["r2"] + contribs["t"])
 
+        self._anchor_meas_vars = {
+            self.name1: np.asarray(var_r1_list, dtype=float),
+            self.name2: np.asarray(var_r2_list, dtype=float),
+        }
         summary_df = summary_df.copy()
         summary_df[f"corrected_{target_col}"] = (summary_df["mean"] - self.intercept) / self.slope
 
@@ -323,12 +331,18 @@ class MultiPointLinear(CalibrationStrategy):
         var_meas = (valid_u_samp / self.slope) ** 2
 
         var_anchors = np.zeros(len(summary_df), dtype=float)
+        self._anchor_meas_vars = {}
         for idx in range(len(self.anchors_data)):
+            anc_name = str(self.anchors_data[idx]["name"])
             if u_r_anc[idx] != 0 and not np.isnan(u_r_anc[idx]):
                 r_pert = r_anc.copy()
                 r_pert[idx] += u_r_anc[idx]
                 y_p = self.predict_from_anchor_means(r_pert, t_anc, r_samp)
-                var_anchors += (y_p - y0) ** 2
+                v_r = (y_p - y0) ** 2
+                var_anchors += v_r
+                self._anchor_meas_vars[anc_name] = v_r
+            else:
+                self._anchor_meas_vars[anc_name] = np.zeros(len(summary_df), dtype=float)
 
             if u_t_anc[idx] != 0 and not np.isnan(u_t_anc[idx]):
                 t_pert = t_anc.copy()
@@ -406,6 +420,7 @@ class SinglePointOffset(CalibrationStrategy):
         """Runs Kragten uncertainty propagation for single-point offset."""
         var_meas_list = []
         var_anchors_list = []
+        var_r_anc_list = []
         unc_col = "u_measurement" if "u_measurement" in summary_df.columns else "sem"
 
         def prediction_model(args):
@@ -420,11 +435,13 @@ class SinglePointOffset(CalibrationStrategy):
                 model_func=prediction_model,
                 params=[r_samp, self.r_anchor, self.t_anchor],
                 uncertainties=[u_samp, self.u_r_anchor, self.u_t_anchor],
-                param_names=["measurement", "anchors", "anchors"],
+                param_names=["measurement", "r_anc", "t_anc"],
             )
             var_meas_list.append(contribs["measurement"])
-            var_anchors_list.append(contribs["anchors"])
+            var_r_anc_list.append(contribs["r_anc"])
+            var_anchors_list.append(contribs["r_anc"] + contribs["t_anc"])
 
+        self._anchor_meas_vars = {self.anchor_name: np.asarray(var_r_anc_list, dtype=float)}
         summary_df = summary_df.copy()
         summary_df[f"corrected_{target_col}"] = summary_df["mean"] - self.offset
 

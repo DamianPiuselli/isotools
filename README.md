@@ -45,6 +45,18 @@ uv sync --dev
 # or: pip install -e ".[dev]"
 ```
 
+## Interactive Workbench (No Programming Required)
+
+For IRMS analysts who prefer an interactive point-and-click workflow (triage alerts, exclude injections with checkboxes, inspect contextual action cues for memory/blank/linearity/drift, calibrate, and export Excel/HTML + reproducible `recipe.toml`):
+
+- **Zero-install in-browser mode (WebAssembly / `stlite`):** Deployable via GitHub Pages (`.github/workflows/pages.yml`); all processing runs 100% locally inside the analyst's browser.
+- **Local offline launcher:**
+  ```bash
+  pip install "isotools[app]"
+  isotools-app
+  # or with uv: make app
+  ```
+
 ## Quickstart
 
 ```python

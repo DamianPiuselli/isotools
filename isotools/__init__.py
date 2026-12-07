@@ -44,7 +44,7 @@ from .pipeline import (
     PerturbationParam,
     QuadraticDriftStage,
 )
-from .profiles import LabProfile, SystemProfileOverride
+from .profiles import LabProfile, RunRecipe, SystemProfileOverride
 from .qaqc_log import QualityControlLog
 from .readers import BaseReader, CsvReader, DataFrameReader, IsodatReader
 
@@ -145,6 +145,7 @@ __all__ = [
     "Batch",
     "QualityControlLog",
     "LabProfile",
+    "RunRecipe",
     "SystemProfileOverride",
     "BaseReader",
     "IsodatReader",

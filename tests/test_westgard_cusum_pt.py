@@ -84,6 +84,25 @@ def test_compute_pt_scores_iso13528_and_table():
     assert tbl.loc[0, "z_classification"] == "satisfactory"
     assert tbl.loc[1, "z_classification"] == "questionable"
 
+    # ISO 13528 §9.2.1 / §9.5: z' supersedes z when u_pt > 0.3 * sigma_pt
+    zp_res = compute_pt_scores(x_lab=10.5, x_pt=10.0, sigma_pt=0.20, u_pt=0.15)
+    assert zp_res.z_score == pytest.approx(2.5)
+    assert zp_res.z_prime_score == pytest.approx(2.0)
+    assert zp_res.z_classification == "satisfactory"
+
+    # evaluate_pt_table picks up coverage_factor automatically when present
+    qaqc_cov = qaqc_like.copy()
+    qaqc_cov["coverage_factor"] = [2.5, 3.0]
+    tbl_cov = evaluate_pt_table(qaqc_cov, sigma_pt=0.15)
+    expected_en_1 = 0.40 / np.sqrt((3.0 * 0.08) ** 2 + (2.0 * 0.05) ** 2)
+    assert tbl_cov.loc[1, "en_score"] == pytest.approx(expected_en_1)
+
+    # NaN x_lab does not yield inf or crash classification
+    nan_pt = compute_pt_scores(x_lab=float("nan"), x_pt=10.0, sigma_pt=0.2, u_lab=0.0, u_pt=0.0)
+    assert np.isnan(nan_pt.en_score)
+    assert nan_pt.z_classification is None
+    assert nan_pt.en_classification is None
+
 
 def test_westgard_rules_individual_triggers_and_clean_sequence(tmp_path):
     # Clean in-control sequence
@@ -157,3 +176,12 @@ def test_cusum_detects_persistent_shift_and_charts(tmp_path):
     log.save_cusum_html("IAEA-600", str(html_out), target_value=10.0, target_sd=0.2, offline=True)
     content = html_out.read_text(encoding="utf-8")
     assert "Tabular CUSUM Control Chart: IAEA-600" in content
+
+    # NaN measurements in QC log must be flagged MISSING in Westgard and preserved as NaN in CUSUM
+    log_nan = _write_qc_log(tmp_path / "nan_qc", [0.2, float("nan"), 1.0, 1.0])
+    w_nan = log_nan.evaluate_westgard_rules("IAEA-600", target_value=10.0, target_sd=0.2)
+    assert w_nan.loc[1, "status"] == "MISSING"
+    c_nan = log_nan.compute_cusum("IAEA-600", target_value=10.0, target_sd=0.2, k_slack=0.5)
+    assert np.isnan(c_nan.loc[1, "cusum_pos"])
+    assert bool(c_nan.loc[1, "out_of_control"]) is False
+    assert c_nan.loc[2, "cusum_pos"] == pytest.approx(0.5)

@@ -81,8 +81,11 @@ class LinearityStage(CorrectionStage):
             ci_95 = float(stats.loc[matched_name, "CI_95"])
             p_val = float(stats.loc[matched_name, "p_value"])
             r2 = float(stats.loc[matched_name, "R_squared"])
+            n_fit = int(stats.loc[matched_name, "n"])
+            self.dof = float(n_fit - 2) if n_fit >= 3 else float("inf")
         else:
             fitted_slope = float(self.slope)
+            self.dof = float("inf")
 
         valid_mask = ~batch.replicates["excluded"]
         non_blank_valid = valid_mask & ~batch.is_blank_mask(batch.replicates)
@@ -131,6 +134,7 @@ class LinearityStage(CorrectionStage):
                 category="linearity",
                 value=self.fitted_slope,
                 uncertainty=self.fitted_std_err,
+                dof=self.dof,
             )
         ]
 

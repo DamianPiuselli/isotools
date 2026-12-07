@@ -416,7 +416,7 @@ SRM1649A = ReferenceMaterial(
     aliases=["NIST1649a", "NIST-1649a", "SRM 1649a", "SRM-1649a", "1649A", "Urban Dust"],
     target_column="d13c",
     mass_fraction=17.68,
-    u_mass_fraction=0.19,
+    u_mass_fraction=0.095,  # k=1 standard uncertainty (NIST SRM 1649a COA expanded U(k=2) = 0.19 %wt)
     category="secondary",
     matrix="urban dust",
     scale="VPDB",

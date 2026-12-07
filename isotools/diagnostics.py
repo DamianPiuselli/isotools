@@ -6,6 +6,8 @@ from typing import Dict, List
 
 import pandas as pd
 
+from .pipeline.drift import BracketingDriftStage
+
 
 def format_row_id(val) -> str:
     """Formats a row identifier cleanly as an integer string when numeric."""
@@ -96,25 +98,42 @@ def _detect_weighed_response_alerts(valid: pd.DataFrame, area_col: str, missing_
     resp_alerts: List[Dict] = []
     for _, row in weighed.iterrows():
         gname = row["_group_name"]
-        ref_resp = float(group_medians[gname]) if group_counts[gname] >= 2 else float(global_median_resp)
+        n_grp = int(group_counts[gname])
+        ref_resp = float(group_medians[gname]) if n_grp >= 2 else float(global_median_resp)
         resp_val = float(row["response"])
-        if ref_resp > 0 and resp_val > 1.5 * ref_resp:
-            r_num = row.get("row", -1)
-            if r_num - 1 in missing_rows_list or r_num - 2 in missing_rows_list:
+        r_num = row.get("row", -1)
+        near_missing = (r_num - 1 in missing_rows_list) or (r_num - 2 in missing_rows_list)
+
+        if n_grp >= 2 and ref_resp > 0:
+            if resp_val > 1.5 * ref_resp:
                 reason = (
-                    f"Double Drop Suspected: Unusually high response factor "
-                    f"({resp_val:.0f} vs median {ref_resp:.0f}) following missing sample peak."
+                    f"Double Drop Suspected: Unusually high response factor ({resp_val:.0f} vs median {ref_resp:.0f}) "
+                    "following missing sample peak."
+                    if near_missing
+                    else f"Abnormal Area/Amount Ratio: Response factor ({resp_val:.0f}) > 1.5x group median "
+                    f"({ref_resp:.0f}). Suspected double drop or weighing error."
                 )
-            else:
-                reason = (
-                    f"Abnormal Area/Amount Ratio: Response factor ({resp_val:.0f}) > "
-                    f"1.5x group median ({ref_resp:.0f}). Suspected double drop or weighing error."
+                resp_alerts.append({"row": r_num, "sample_name": row["sample_name"], "reason": reason})
+            elif resp_val < 0.5 * ref_resp:
+                resp_alerts.append(
+                    {
+                        "row": r_num,
+                        "sample_name": row["sample_name"],
+                        "reason": (
+                            f"Abnormal Area/Amount Ratio: Response factor ({resp_val:.0f}) < 0.5x group median "
+                            f"({ref_resp:.0f}). Suspected incomplete combustion, leak, or weighing error."
+                        ),
+                    }
                 )
+        elif n_grp == 1 and near_missing and ref_resp > 0 and resp_val > 1.5 * ref_resp:
             resp_alerts.append(
                 {
                     "row": r_num,
                     "sample_name": row["sample_name"],
-                    "reason": reason,
+                    "reason": (
+                        f"Double Drop Suspected: Unusually high response factor "
+                        f"({resp_val:.0f} vs median {ref_resp:.0f}) following missing sample peak."
+                    ),
                 }
             )
     return resp_alerts
@@ -307,6 +326,23 @@ def detect_batch_outliers(batch) -> pd.DataFrame:  # pylint: disable=too-many-lo
     # 1c. Principle of Identical Treatment (PIT) Matrix Advisory
     alerts.extend(check_pit_matrix_alerts(batch, valid))
 
+    # 1d. Bracketing Drift Clamping Advisory
+    drift_stage = batch.stages.get("drift") if hasattr(batch, "stages") else None
+    if isinstance(drift_stage, BracketingDriftStage) and len(drift_stage.block_rows) >= 2 and "row" in valid.columns:
+        r_lo, r_hi = float(drift_stage.block_rows[0]), float(drift_stage.block_rows[-1])
+        clamped = valid[(valid["row"] < r_lo) | (valid["row"] > r_hi)]
+        for _, row in clamped.iterrows():
+            alerts.append(
+                {
+                    "row": row.get("row", -1),
+                    "sample_name": row["sample_name"],
+                    "reason": (
+                        f"Bracketing Drift Clamped: Injection row {format_row_id(row.get('row', -1))} falls outside "
+                        f"monitor bracket [{r_lo:.1f}, {r_hi:.1f}] and was clamped to endpoint offset."
+                    ),
+                }
+            )
+
     # 2. Precision Check (Variance) & Small-N Flyer Pinpointing
     alerts.extend(detect_precision_alerts(batch, valid))
 
@@ -314,15 +350,16 @@ def detect_batch_outliers(batch) -> pd.DataFrame:  # pylint: disable=too-many-lo
     amp_col = batch.config.amplitude_column
     if amp_col and amp_col in valid.columns:
         median_amp = valid[amp_col].median()
-        bad_amp = valid[(valid[amp_col] < 0.5 * median_amp) | (valid[amp_col] > 2.0 * median_amp)]
-        for _, row in bad_amp.iterrows():
-            alerts.append(
-                {
-                    "row": row.get("row", -1),
-                    "sample_name": row["sample_name"],
-                    "reason": (f"Amplitude Anomaly: {row[amp_col]:.0f} is far from run median ({median_amp:.0f})"),
-                }
-            )
+        if pd.notna(median_amp) and median_amp > 0:
+            bad_amp = valid[(valid[amp_col] < 0.5 * median_amp) | (valid[amp_col] > 2.0 * median_amp)]
+            for _, row in bad_amp.iterrows():
+                alerts.append(
+                    {
+                        "row": row.get("row", -1),
+                        "sample_name": row["sample_name"],
+                        "reason": (f"Amplitude Anomaly: {row[amp_col]:.0f} is far from run median ({median_amp:.0f})"),
+                    }
+                )
 
     # 4. Single Replicate Check (n=1)
     if not getattr(batch, "use_method_precision", False):

@@ -5,6 +5,7 @@ Excel reporting module for exporting Batch results and metadata to multi-sheet E
 from dataclasses import asdict, is_dataclass
 from typing import Any, Optional
 
+import numpy as np
 import pandas as pd
 
 
@@ -119,8 +120,15 @@ def export_batch_to_excel(
         raise RuntimeError("Run .process() before exporting the report.")
 
     results_df = batch.get_report(round_decimals=round_decimals) if hasattr(batch, "get_report") else batch.report
+    if "eff_dof" in results_df.columns:
+        results_df = results_df.copy()
+        results_df["eff_dof"] = results_df["eff_dof"].apply(lambda v: "∞" if pd.notna(v) and np.isinf(float(v)) else v)
     qaqc_df = batch.get_qaqc(round_decimals=round_decimals) if hasattr(batch, "get_qaqc") else batch.qaqc
-    budget_df = batch.uncertainty_budget
+    budget_df = (
+        batch.get_uncertainty_budget(round_decimals=round_decimals)
+        if hasattr(batch, "get_uncertainty_budget")
+        else batch.uncertainty_budget
+    )
     alerts_df = getattr(batch, "alerts", pd.DataFrame())
     replicates_df = getattr(batch, "replicates", pd.DataFrame())
 

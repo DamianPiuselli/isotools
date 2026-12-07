@@ -22,6 +22,7 @@ class CalibrationStrategy(ABC):
         self.slope = 1.0
         self.intercept = 0.0
         self.r_squared = 0.0
+        self._anchor_meas_vars: Dict[str, np.ndarray] = {}
 
     @abstractmethod
     def fit(self, anchor_stats: pd.DataFrame, refs: Dict[str, ReferenceMaterial]):
