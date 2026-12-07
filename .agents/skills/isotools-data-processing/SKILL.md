@@ -29,17 +29,22 @@ flowchart TD
 ### Step 1: Inspect Raw File & Select `SystemConfig`
 Before loading the data into Python, examine the raw Excel file (`.xls` or `.xlsx`) to determine sheet names, column headers, and isotope system:
 
-- **Nitrogen ($\delta^{15}\text{N}$):** Use `from isotools import NITROGEN`. Expects major beam `Ampl 28` / `Area 28` and `d 15N/14N`.
-- **Water Hydrogen ($\delta^{2}\text{H}$):** Use `from isotools import WATER_H`. Expects major beam `Ampl 2` / `Area 2` and `d 2H/1H`.
-- **Water Oxygen ($\delta^{18}\text{O}$):** Use `from isotools import WATER_O`. Expects major beam `Ampl 28` / `Area 28` and `d 18O/16O`.
-- **Carbon ($\delta^{13}\text{C}$):** Use `from isotools import CARBON_13C`. Expects major beam `Ampl 44` / `Area 44` and `d 13C/12C`.
+- **Nitrogen ($\delta^{15}\text{N}$):** `from isotools import NITROGEN`. Expects `Ampl 28` / `Area 28` and `d 15N/14N`.
+- **Water Hydrogen ($\delta^{2}\text{H}$):** `from isotools import WATER_H`. Expects `Ampl 2` / `Area 2` and `d 2H/1H`.
+- **Water Oxygen ($\delta^{18}\text{O}$):** `from isotools import WATER_O`. Expects `Ampl 28` / `Area 28` and `d 18O/16O`.
+- **Carbon ($\delta^{13}\text{C}$):** `from isotools import CARBON_13C`. Expects `Ampl 44` / `Area 44` and `d 13C/12C`.
+- **Sulfur ($\delta^{34}\text{S}$):** `from isotools import SULFUR_34S`. Expects `Ampl 64` / `Area 64` and `d 34S/32S` (vs. VCDT).
 
-If the file contains custom column names, instantiate a custom `SystemConfig` (see `isotools/config.py`).
+If a laboratory uses a TOML profile, custom `.csv`/`.tsv`, or an in-memory `DataFrame`:
 
 ```python
-from isotools import Batch, WATER_O
+from isotools import WATER_O, Batch, LabProfile
 
-batch = Batch("my_sequence.xlsx", config=WATER_O, sheet_name="18O.wke")
+profile = LabProfile.from_toml("examples/profiles/lih_profile.toml")
+batch = Batch("my_sequence.xlsx", config=WATER_O, sheet_name="18O.wke", profile=profile)
+# Or CSV / DataFrame ingestion:
+# batch = Batch("my_sequence.csv", config=NITROGEN, profile=profile)
+# batch = Batch.from_dataframe(df, config=SULFUR_34S, profile=profile)
 ```
 
 ---
@@ -113,10 +118,12 @@ The CF-IRMS canonical order of operations (**Memory $\rightarrow$ Blank $\righta
    # Auto-estimate carryover coefficients or supply manual array
    batch.apply_memory_correction(coefficients=None, max_injections=3)
    ```
-2. **Mass-Balance Blank Correction:**
+2. **Blank Correction (Direct or Varying-Mass Indirect):**
    ```python
-   # Blanks labeled 'blank' or 'bco cap'
-   batch.apply_blank_correction(blank_identifier="blank")
+   # Direct empty capsules (uses LabProfile blank_identifier if omitted)
+   batch.apply_blank_correction(blank_identifier="Tin_Blank")
+   # Or indirect varying-mass blank (Ohlsson & Wallmark):
+   # batch.apply_indirect_blank_correction(["USGS40", "USGS41a"])
    ```
 3. **Linearity Dependence (Area / Amplitude):**
    ```python
@@ -126,13 +133,13 @@ The CF-IRMS canonical order of operations (**Memory $\rightarrow$ Blank $\righta
    if not lin_stats.empty and lin_stats.loc["USGS35", "p_value"] < 0.05:
        batch.apply_linearity_correction(substance_name="USGS35")
    ```
-4. **Temporal Instrumental Drift:**
+4. **Temporal Instrumental Drift (Linear, Bracketing, or Quadratic):**
    ```python
    drift_stats = batch.check_drift()
    print(drift_stats)
-   # Only apply if drift is statistically significant and R^2 indicates coherent drift
+   # Supports method="linear" | "bracketing" | "quadratic"
    if not drift_stats.empty and drift_stats.loc["Buenos Aires_O", "p_value"] < 0.05:
-       batch.apply_drift_correction("Buenos Aires_O")
+       batch.apply_drift_correction("Buenos Aires_O", method="linear")
    ```
 
 ---
@@ -141,7 +148,9 @@ The CF-IRMS canonical order of operations (**Memory $\rightarrow$ Blank $\righta
 Choose the appropriate calibration model:
 - `SinglePointOffset()`: 1 anchor ($K = 1$). Assumes unit slope $m = 1$.
 - `TwoPointLinear()`: 2 anchors ($K = 2$). Classic IAEA/IUPAC linear bracketing.
-- `MultiPointLinear()`: 3 or more anchors ($K \ge 3$). Ordinary Least Squares with FIRMS-aligned Kragten propagation and $\chi^2$ lack-of-fit diagnostics in `batch.alerts`.
+- `MultiPointLinear()`: 3 or more anchors ($K \ge 3$). OLS with Kragten propagation and $\chi^2$ lack-of-fit diagnostics in `batch.alerts`.
+- `WeightedLinear()`: 3 or more anchors ($K \ge 3$) weighted by inverse anchor measurement variance ($1/u_r^2$).
+- `YorkLinear()`: Errors-in-variables regression (York 2004) jointly accounting for both $u_r$ and certified $u_{\text{true}}$.
 
 ```python
 from isotools import MultiPointLinear
@@ -171,8 +180,11 @@ extrap_alerts = batch.alerts[batch.alerts["reason"].str.contains("Scale Extrapol
 if not extrap_alerts.empty:
     print("Warning: Samples extrapolate beyond anchor calibration span:\n", extrap_alerts)
 
-# 3. Uncertainty budget decomposition (% contribution to total variance)
+# 3. Uncertainty budget decomposition & optional GUM-S1 Monte Carlo check
 print(batch.uncertainty_budget)
+# batch.report includes combined_uncertainty (1-sigma) + expanded_uncertainty (U = k * u_c)
+# from isotools import propagate_monte_carlo
+# mc_df = propagate_monte_carlo(batch, n_trials=10_000, seed=42)
 ```
 
 ---
@@ -200,12 +212,16 @@ generate_dual_isotope_html_report(
     offline=True,
 )
 
-# For long-term lab QA/QC tracking
-from isotools import QualityControlLog
+# For long-term lab QA/QC tracking (Shewhart, Westgard, CUSUM, Nordtest, & PT)
+from isotools import QualityControlLog, compute_top_down_uncertainty, evaluate_pt_table
 
 qc_log = QualityControlLog("lab_qc_history.csv")
 qc_log.record_batch(batch)  # skips duplicate sequence/date/standard rows by default
 qc_log.save_shewhart_html("USGS35", "USGS35_Shewhart.html", offline=True)
+qc_log.save_cusum_html("USGS35", "USGS35_CUSUM.html", offline=True)
+westgard = qc_log.evaluate_westgard_rules("USGS35")
+nordtest_u = compute_top_down_uncertainty(qc_log, "USGS35")
+pt_scores = evaluate_pt_table(batch.get_qaqc(round_decimals=None), sigma_pt=0.25)
 ```
 
 ---

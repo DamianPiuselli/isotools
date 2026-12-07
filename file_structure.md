@@ -24,10 +24,16 @@ isotools/
 │   │   └── TEMPLATE.md         # 1-page FIRMS/GUM metrological spec template
 │   ├── calibration_and_uncertainty.md
 │   ├── concepts_and_workflow.md
+│   ├── firms_compliance_matrix.md
+│   ├── lab_profiles_and_readers.md
 │   ├── managing_standards.md
+│   ├── migration_v0_to_v1.md
+│   ├── qaqc_and_metrology.md
 │   └── recipes_and_api_reference.md
 ├── examples/
-│   ├── dual_isotope_water/     # Synthetic dual-isotope water workflow & report generator
+│   ├── README.md               # Showcase gallery & runner instructions
+│   ├── dual_isotope_water/     # Showcase 01: Dual-isotope water (2H / 18O + d-excess)
+│   │   ├── README.md
 │   │   ├── generate_synthetic_water_data.py
 │   │   ├── process_and_report_water.py
 │   │   ├── synthetic_water_sequence.xlsx
@@ -36,11 +42,37 @@ isotools/
 │   │   ├── Synthetic_Water_18O_Report.html
 │   │   ├── Synthetic_Water_18O_Report.xlsx
 │   │   └── Synthetic_Water_Dual_Isotope_Report.html
-│   └── profiles/               # External TOML LabProfile examples & branding assets
-│       ├── assets/
-│       │   └── isologo_lih.jpg
-│       ├── example_lab_profile.toml
-│       └── lih_profile.toml
+│   ├── longitudinal_qaqc_and_metrology/  # Showcase 05: Shewhart/Westgard/CUSUM/Nordtest/ANOVA/PT
+│   │   ├── README.md
+│   │   ├── run_showcase.py
+│   │   ├── qc_campaign_log.csv
+│   │   ├── QAQC_Shewhart_Dashboard.html
+│   │   ├── QAQC_CUSUM_Dashboard.html
+│   │   └── Metrology_QAQC_Report.xlsx
+│   ├── profiles/               # External TOML LabProfile examples & branding assets
+│   │   ├── assets/
+│   │   │   └── isologo_lih.jpg
+│   │   ├── example_lab_profile.toml
+│   │   └── lih_profile.toml
+│   ├── solid_ea_cn_stoichiometry/       # Showcase 02: Solid EA 13C/15N, %C/%N, atomic C/N & MC
+│   │   ├── README.md
+│   │   ├── run_showcase.py
+│   │   ├── solid_ea_carbon.csv
+│   │   ├── solid_ea_nitrogen.csv
+│   │   ├── Solid_EA_13C_Report.xlsx
+│   │   ├── Solid_EA_15N_Report.xlsx
+│   │   └── Solid_EA_Dual_CN_Report.html
+│   ├── sulfur_vcdt_workflow/            # Showcase 04: Bulk 34S vs VCDT, memory, %S, WeightedLinear
+│   │   ├── README.md
+│   │   ├── run_showcase.py
+│   │   ├── sulfur_vcdt_sequence.csv
+│   │   ├── Sulfur_34S_Report.xlsx
+│   │   └── Sulfur_34S_Report.html
+│   └── varying_mass_york_and_drift/     # Showcase 03: IndirectBlankStage, QuadraticDrift, YorkLinear
+│       ├── README.md
+│       ├── run_showcase.py
+│       ├── Indirect_York_15N_Report.xlsx
+│       └── Indirect_York_15N_Report.html
 ├── isotools/                   # Main package source
 │   ├── __init__.py
 │   ├── core.py                 # The 'Batch' controller & canonical CF-IRMS pipeline
@@ -102,6 +134,7 @@ isotools/
 │   ├── test_carbon.py
 │   ├── test_core.py
 │   ├── test_drift.py
+│   ├── test_examples_smoke.py
 │   ├── test_homogeneity_and_outliers.py
 │   ├── test_indirect_blank_and_drift.py
 │   ├── test_linearity.py

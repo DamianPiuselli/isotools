@@ -48,36 +48,63 @@ uv sync --dev
 ## Quickstart
 
 ```python
-from isotools import Batch, WATER_O, MultiPointLinear
+from isotools import WATER_O, Batch, LabProfile, MultiPointLinear
 
-# 1. Load data and register standards
-run = Batch("water_run.xlsx", config=WATER_O, sheet_name="18O.wke")
+# 1. Load external lab profile & raw Isodat/CSV sequence
+profile = LabProfile.from_toml("examples/profiles/lih_profile.toml")
+run = Batch(
+    "examples/dual_isotope_water/synthetic_water_sequence.xlsx", config=WATER_O, sheet_name="18O.wke", profile=profile
+)
 run.set_anchors(["Mar_O", "Buenos Aires_O", "Mendoza_O", "Antartida_O"])
 run.set_drift_monitors(["Buenos Aires_O"])
 
 # 2. Inspect alerts, exclude bad rows, and apply pre-calibration corrections
 run.exclude_rows([16])
-run.apply_drift_correction("Buenos Aires_O")
+run.apply_drift_correction("Buenos Aires_O", method="linear")
 
-# 3. Calibrate to international scale and propagate uncertainty
+# 3. Calibrate to international scale and propagate uncertainty (Kragten + Welch-Satterthwaite U)
 run.process(strategy=MultiPointLinear())
 
 # 4. Inspect uncertainty budget and export Excel / interactive HTML reports
 print(run.uncertainty_budget)
 run.save_report("Water_18O_Report.xlsx")
-run.save_html_report("Water_18O_Report.html")
+run.save_html_report("Water_18O_Report.html", offline=True)
+```
+
+### Canonical Processing Architecture
+
+```mermaid
+flowchart LR
+    A["Ingestion<br/>Isodat / CSV / DataFrame<br/>+ LabProfile"] --> B["Stage 0<br/>Exclusions & First-k"]
+    B --> C["Stage 0b<br/>Gröning Memory"]
+    C --> D["Stage 1<br/>Direct / Indirect Blank"]
+    D --> E["Stage 2<br/>Linearity"]
+    E --> F["Stage 3<br/>Linear / Bracketing /<br/>Quadratic Drift"]
+    F --> G["Stage 4<br/>Scale Normalization<br/>(OLS, WLS, York)<br/>+ Elemental %"]
+    G --> H["Kragten & MC Budget<br/>Welch-Satterthwaite U<br/>Excel & HTML Reports"]
 ```
 
 ## Documentation
 
-For detailed information, see:
+1.  **[Concepts and Workflow](docs/concepts_and_workflow.md):** The `Batch` lifecycle, composable `CorrectionStage` order, small-$N$ outlier philosophy + PIT checks, metadata joining, and reporting endpoints.
+2.  **[Lab Profiles & Pluggable Readers](docs/lab_profiles_and_readers.md):** Onboarding external labs via TOML `LabProfile`, CSV / DataFrame ingestion, `sample_peak_nr`, and writing custom `BaseReader` subclasses.
+3.  **[Calibration & Uncertainty](docs/calibration_and_uncertainty.md):** Mathematical reference for all 5 strategies (`SinglePointOffset`, `TwoPointLinear`, `MultiPointLinear`, `WeightedLinear`, `YorkLinear`), Kragten, GUM-S1 Monte Carlo, Welch-Satterthwaite $U$, and Nordtest TR 537.
+4.  **[QA/QC, Homogeneity & Metrology](docs/qaqc_and_metrology.md):** ISO 13528 homogeneity ANOVA, Cochran/Grubbs/Dixon $Q$ tests, Westgard multi-rules, tabular CUSUM, and PT scoring ($z$, $z'$, $\zeta$, $E_n$).
+5.  **[Managing Standards](docs/managing_standards.md):** Certified international IAEA/USGS/NIST reference materials across $\delta^{15}\text{N}$, $\delta^2\text{H}$, $\delta^{18}\text{O}$, $\delta^{13}\text{C}$, and $\delta^{34}\text{S}$.
+6.  **[FIRMS Compliance Matrix](docs/firms_compliance_matrix.md):** Direct mapping of FIRMS Good Practice Guide (3rd Ed., 2025) requirements to `isotools` modules, specs, and tests.
+7.  **[Workflow Recipes & API Reference](docs/recipes_and_api_reference.md):** Copy-pasteable recipes and complete public API reference.
+8.  **[Migration Guide (v0.1.0 to v1.0)](docs/migration_v0_to_v1.md):** Eliminating deprecation warnings and migrating legacy workflows cleanly.
+9.  **[AI Agent Data-Processing Skill](.agents/skills/isotools-data-processing/SKILL.md):** Standard operating runbook for AI agents analyzing CF-IRMS runs with `isotools`.
 
-1.  **[Concepts and Workflow](docs/concepts_and_workflow.md):** Understanding the `Batch` lifecycle, the canonical CF-IRMS order of operations, small $N$ outlier philosophy, metadata integration, and `QualityControlLog` Shewhart charts.
-2.  **[Calibration and Uncertainty](docs/calibration_and_uncertainty.md):** Mathematical details of calibration strategies (`SinglePointOffset`, `TwoPointLinear`, `MultiPointLinear`), $\chi^2$ lack-of-fit diagnostics, full-pipeline Kragten propagation, and `batch.uncertainty_budget`.
-3.  **[Managing Standards](docs/managing_standards.md):** Built-in IAEA/USGS/NIST standards registry, elemental mass fractions, isotope disambiguation, and custom registration.
-4.  **[Workflow Recipes & API Reference](docs/recipes_and_api_reference.md):** Copy-pasteable workflow recipes (Dual-Isotope Water, Weighed Solid C/N with elemental `%C`/`%N`, Long-Term QA/QC) and comprehensive public API reference.
-5.  **[AI Agent Data-Processing Skill](.agents/skills/isotools-data-processing/SKILL.md):** Procedural runbook for AI agents assisting laboratory analysts with data ingestion, outlier triage, calibration, and report generation.
-6.  **[Worked Examples](examples/dual_isotope_water/):** Complete synthetic dual-isotope water ($\delta^{2}\text{H}$ and $\delta^{18}\text{O}$) generator and ISO 17025 report pipeline.
+## End-to-End Showcases (`examples/`)
+
+Run all 5 self-contained workflows and regenerate their interactive HTML dashboards and Excel workbooks with `make examples` (see [Examples Gallery](examples/README.md)):
+
+-   [`examples/dual_isotope_water/`](examples/dual_isotope_water/README.md) — $\delta^{2}\text{H}$ / $\delta^{18}\text{O}$ with `LabProfile`, drift correction, anomaly triage, and $d\text{-excess}$.
+-   [`examples/solid_ea_cn_stoichiometry/`](examples/solid_ea_cn_stoichiometry/README.md) — Weighed solid $\delta^{13}\text{C}$ / $\delta^{15}\text{N}$ with blank, linearity, `%C`/`%N`, atomic $\text{C/N}$, Kragten vs. Monte Carlo, and field metadata.
+-   [`examples/varying_mass_york_and_drift/`](examples/varying_mass_york_and_drift/README.md) — Varying-mass `IndirectBlankStage` + `QuadraticDriftStage` + `YorkLinear` errors-in-variables calibration + PIT check.
+-   [`examples/sulfur_vcdt_workflow/`](examples/sulfur_vcdt_workflow/README.md) — Bulk $\delta^{34}\text{S}$ (`SULFUR_34S`) vs. VCDT with memory carryover, `%S`, and `WeightedLinear`.
+-   [`examples/longitudinal_qaqc_and_metrology/`](examples/longitudinal_qaqc_and_metrology/README.md) — Longitudinal `QualityControlLog` (Shewhart, Westgard, CUSUM, Nordtest), homogeneity ANOVA, outlier screening, and ISO 13528 PT scoring.
 
 ---
 *Developed for stable isotope researchers who want to move from spreadsheets to reproducible code.*

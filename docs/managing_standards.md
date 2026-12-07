@@ -21,15 +21,14 @@ All built-in `u_true` values follow the strict $1\sigma$ ($k=1$) standard uncert
     -   `USGS40_N` (L-glutamic acid, -4.52 ‰, 9.52 %N)
     -   `USGS41A_N` (`USGS41a_N`, L-glutamic acid enriched, +47.55 ‰, 9.52 %N)
     -   `USGS61_N` (-2.87 ‰), `USGS62_N` (+20.17 ‰), `USGS63_N` (+37.83 ‰) (Caffeines, 28.85 %N)
-    -   `ACETANILIDE_N` (`Acetanilide_N`, +1.18 ‰, 10.36 %N, lot-specific working standard)
+
+*(Note: legacy working standard `ACETANILIDE_N` is moved to `examples/profiles/lih_profile.toml` and deprecated in `isotools.standards` through `v0.x`.)*
 
 ### 2. Water Hydrogen ($\delta^{2}\text{H}$ vs. VSMOW-SLAP, `target_column="d2h"`)
 -   **Primary Scale-Defining & International Reference Waters:** `VSMOW_H` (0.0 ‰), `SLAP_H` (-428.0 ‰), `VSMOW2_H` (0.0 ‰), `SLAP2_H` (-427.5 ‰), `GISP_H` (-189.5 ‰), `USGS45_H` (-10.3 ‰), `USGS46_H` (-235.8 ‰), `USGS47_H` (-150.2 ‰), `USGS48_H` (-2.0 ‰)
--   **Laboratory Working Standards (LIH; override via `register_standard()` for external labs):** `MAR_H` (`Mar_H`, -0.49 ‰), `BUENOS_AIRES_H` (`Buenos Aires_H`, -36.92 ‰), `MENDOZA_H` (`Mendoza_H`, -72.07 ‰), `ANTARTIDA_H` (`Antartida_H`, -94.89 ‰)
 
 ### 3. Water Oxygen ($\delta^{18}\text{O}$ vs. VSMOW-SLAP, `target_column="d18o"`)
 -   **Primary Scale-Defining & International Reference Waters:** `VSMOW_O` (0.0 ‰), `SLAP_O` (-55.5 ‰), `VSMOW2_O` (0.0 ‰), `SLAP2_O` (-55.5 ‰), `GISP_O` (-24.76 ‰), `USGS45_O` (-2.238 ‰), `USGS46_O` (-29.80 ‰), `USGS47_O` (-19.80 ‰), `USGS48_O` (-2.224 ‰)
--   **Laboratory Working Standards (LIH; override via `register_standard()` for external labs):** `MAR_O` (`Mar_O`, -0.027 ‰), `BUENOS_AIRES_O` (`Buenos Aires_O`, -5.442 ‰), `MENDOZA_O` (`Mendoza_O`, -11.362 ‰), `ANTARTIDA_O` (`Antartida_O`, -12.78 ‰)
 
 ### 4. Carbon ($\delta^{13}\text{C}$ vs. VPDB, `target_column="d13c"`)
 -   **Carbonates, Graphites & Sugars (with %C `mass_fraction`):**
@@ -45,8 +44,8 @@ All built-in `u_true` values follow the strict $1\sigma$ ($k=1$) standard uncert
     -   `USGS40_C` (L-glutamic acid, -26.39 ‰, 40.82 %C)
     -   `USGS41A_C` (`USGS41a_C`, L-glutamic acid enriched, +36.55 ‰, 40.82 %C)
     -   `USGS61_C` (-35.05 ‰), `USGS62_C` (-14.79 ‰), `USGS63_C` (-1.17 ‰) (Caffeines, 49.48 %C)
-    -   `BENZOIC_ACID_C` (`Benzoic Acid` / `ac benzoico`, -28.80 ‰, 68.85 %C, lot-specific working standard)
-    -   `ACETANILIDE_C` (`Acetanilide_C`, -29.53 ‰, 71.09 %C, lot-specific working standard)
+
+*(Note: legacy working standards `BENZOIC_ACID_C` and `ACETANILIDE_C` live in `examples/profiles/lih_profile.toml` and emit `DeprecationWarning` if imported or matched without a `LabProfile` during `v0.x`.)*
 
 ### 5. Sulfur ($\delta^{34}\text{S}$ vs. VCDT, `target_column="d34s"`)
 -   **Primary Scale-Defining & Silver Sulfide Standards (with %S `mass_fraction`):**
@@ -67,12 +66,12 @@ Each `ReferenceMaterial` is defined with:
 -   `d_true`: Certified delta value ($\text{‰}$).
 -   `u_true`: Certified $1\sigma$ standard uncertainty ($\text{‰}$).
 -   `aliases`: List of alternative names recognized in raw sequence files.
--   `target_column`: Associated isotope target column (`"d15n"`, `"d2h"`, `"d18o"`, `"d13c"`), allowing `get_standard()` to disambiguate dual-isotope standards that share aliases (such as `"USGS40"`, `"IAEA-600"`, `"VSMOW2"`, or `"Mar"`).
+-   `target_column`: Associated isotope target column (`"d15n"`, `"d2h"`, `"d18o"`, `"d13c"`, `"d34s"`), allowing `get_standard()` to disambiguate dual-isotope standards that share aliases (such as `"USGS40"` or `"IAEA-600"`).
 -   `mass_fraction`: Optional elemental weight percentage (e.g., `40.82` for `40.82 %C` in USGS40) used by `batch.calibrate_elemental_composition()`.
 -   `u_mass_fraction`: Optional $1\sigma$ uncertainty on `mass_fraction`.
 -   `category`: Reference material tier (`"primary"`, `"secondary"`, or `"working"`).
--   `matrix`: Chemical/matrix form (e.g., `"water"`, `"calcite"`, `"caffeine"`, `"L-glutamic acid"`).
--   `scale`: International scale identifier (e.g., `"AIR-N2"`, `"VSMOW-SLAP"`, `"VPDB"`).
+-   `matrix`: Chemical/matrix form (e.g., `"water"`, `"calcite"`, `"caffeine"`, `"L-glutamic acid"`, `"silver sulfide"`).
+-   `scale`: International scale identifier (e.g., `"AIR-N2"`, `"VSMOW-SLAP"`, `"VPDB"`, `"VCDT"`).
 -   `citation`: Certificate or literature source.
 -   `lot`: Optional lot identifier for laboratory working standards.
 
@@ -126,7 +125,7 @@ Batch-local `custom_standards` take precedence over global `DEFAULT_STANDARDS` w
 
 ## External Laboratory Profiles (TOML `LabProfile`)
 
-To keep laboratory-specific working standards, method repeatability estimates, peak numbers, blank names, and report branding cleanly separated from the library core, define a TOML `LabProfile` (see [`examples/profiles/example_lab_profile.toml`](../examples/profiles/example_lab_profile.toml) and [`examples/profiles/lih_profile.toml`](../examples/profiles/lih_profile.toml)):
+To keep laboratory-specific working standards, method repeatability estimates, peak numbers, blank names, and report branding cleanly separated from the library core, define a TOML `LabProfile` (see [Laboratory Profiles & Pluggable Data Ingestion](lab_profiles_and_readers.md), [`examples/profiles/example_lab_profile.toml`](../examples/profiles/example_lab_profile.toml), and [`examples/profiles/lih_profile.toml`](../examples/profiles/lih_profile.toml)):
 
 ```python
 from isotools import CARBON_13C, Batch, LabProfile, MultiPointLinear

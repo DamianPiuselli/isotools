@@ -1,0 +1,32 @@
+# FIRMS 3rd Edition & ISO/GUM Compliance Traceability Matrix
+
+This matrix maps key recommendations in the **FIRMS Good Practice Guide for Isotope Ratio Mass Spectrometry (3rd Edition, 2025)** and companion **GUM / ISO 13528 / Nordtest** standards to their implementation, formal specification, and verification tests in **isotools**.
+
+| Topic / Standard Requirement | Implementation in `isotools` | Spec (`docs/specs/`) | Verification Tests |
+| :--- | :--- | :--- | :--- |
+| **Scale-Defining & Certified RMs ($1\sigma$ $k=1$, Taxonomy)** | `ReferenceMaterial` (`category`, `matrix`, `scale`, `lot`, `citation`); international-only `INTERNATIONAL_STANDARDS` / `DEFAULT_STANDARDS` including `SULFUR_34S` (VCDT) in `isotools/standards.py` | [PR 1.1](specs/PR_1_1_standards_and_lab_profiles.md), [PR 1.3](specs/PR_1_3_sulfur_d34s.md) | `tests/test_standards_expanded.py`, `tests/test_sulfur.py` |
+| **Laboratory Separation (Working RMs, Method Precision, Branding)** | External TOML `LabProfile`, `SystemProfileOverride`, `make_peak_filter()` in `isotools/profiles/profile.py` | [PR 1.1](specs/PR_1_1_standards_and_lab_profiles.md), [PR 1.2](specs/PR_1_2_pluggable_readers.md) | `tests/test_profiles.py` |
+| **Pluggable Ingestion & Raw Data Integrity** | `BaseReader`, `IsodatReader`, `CsvReader`, `DataFrameReader`, `Batch.from_dataframe()` in `isotools/readers/` | [PR 1.2](specs/PR_1_2_pluggable_readers.md) | `tests/test_readers.py`, `tests/test_pluggable_readers.py`, `tests/test_synthetic_workflows.py` |
+| **Canonical CF-IRMS Order of Operations** | Composable `CorrectionStage` pipeline (`MemoryStage` $\rightarrow$ `BlankStage`/`IndirectBlankStage` $\rightarrow$ `LinearityStage` $\rightarrow$ `DriftStage`/`BracketingDriftStage`/`QuadraticDriftStage`) in `isotools/pipeline/` | [PR 2.1](specs/PR_2_1_pipeline_stages.md) | `tests/golden/test_golden_pipelines.py`, `tests/test_pipeline.py`, `tests/test_synthetic_workflows.py` |
+| **Memory / Carryover Correction (Gröning 2011)** | `MemoryStage` (`Batch.apply_memory_correction()`), physical sequence indexing prior to exclusions | [PR 2.1](specs/PR_2_1_pipeline_stages.md) | `tests/test_memory_and_elemental.py`, `tests/test_synthetic_workflows.py` |
+| **Direct & Indirect (Varying-Mass) Blank Subtraction** | `BlankStage` (mass balance) & `IndirectBlankStage` (Ohlsson & Wallmark 1999) in `isotools/pipeline/blank.py` | [PR 2.1](specs/PR_2_1_pipeline_stages.md), [PR 2.2](specs/PR_2_2_indirect_blank_and_drift.md) | `tests/test_indirect_blank_and_drift.py`, `tests/test_synthetic_workflows.py` |
+| **Linearity & Drift Models (Linear, Bracketing, Quadratic)** | `LinearityStage`, `DriftStage`, `BracketingDriftStage`, `QuadraticDriftStage` in `isotools/pipeline/` | [PR 2.1](specs/PR_2_1_pipeline_stages.md), [PR 2.2](specs/PR_2_2_indirect_blank_and_drift.md) | `tests/test_linearity.py`, `tests/test_drift.py`, `tests/test_indirect_blank_and_drift.py` |
+| **Single-, Two-, Multi-Point, Weighted & York Calibration** | `SinglePointOffset`, `TwoPointLinear`, `MultiPointLinear`, `WeightedLinear`, `YorkLinear` (`fit_york`, 2004 errors-in-variables) & $\chi^2$ lack-of-fit diagnostics | [PR 2.3](specs/PR_2_3_weighted_york_and_pit.md) | `tests/test_strategies.py`, `tests/test_uncertainty_budget.py`, `tests/test_weighted_york_and_pit.py` |
+| **Principle of Identical Treatment (PIT) Matrix Check** | `check_pit_matrix_alerts()` in `isotools/diagnostics.py` flagging RM/matrix mismatches | [PR 2.3](specs/PR_2_3_weighted_york_and_pit.md) | `tests/test_weighted_york_and_pit.py` |
+| **Joint Kragten & GUM-S1 Monte Carlo Propagation** | `propagate_kragten_budget()` (`isotools/utils/kragten.py`), `propagate_monte_carlo()` (`isotools/metrology/uncertainty.py`), `batch.uncertainty_budget` | [PR 2.1](specs/PR_2_1_pipeline_stages.md), [PR 3.1](specs/PR_3_1_expanded_and_mc_uncertainty.md) | `tests/test_uncertainty_budget.py`, `tests/test_metrology_uncertainty.py`, `tests/test_synthetic_workflows.py` |
+| **GUM Expanded Uncertainty & Nordtest Top-Down** | `welch_satterthwaite()`, `coverage_factor()`, `compute_batch_expanded_uncertainty()`, `compute_top_down_uncertainty()` (`TopDownUncertaintyResult`) | [PR 3.1](specs/PR_3_1_expanded_and_mc_uncertainty.md) | `tests/test_metrology_uncertainty.py`, `tests/test_synthetic_workflows.py` |
+| **Homogeneity ANOVA & Sampling Uncertainty** | `test_homogeneity_anova()` (ISO 13528 / ISO Guide 35 / Fearn-Thompson), `combine_sampling_uncertainty()` in `isotools/metrology/homogeneity.py` | [PR 3.2](specs/PR_3_2_homogeneity_and_outliers.md) | `tests/test_homogeneity_and_outliers.py`, `tests/test_synthetic_workflows.py` |
+| **Automated IRMS Diagnostics & Classical Outlier Tests** | `detect_batch_outliers()` (`isotools/diagnostics.py`) plus `cochran_test()`, `grubbs_test()`, `dixon_q_test()` (Rorabacher 1991) | [PR 3.2](specs/PR_3_2_homogeneity_and_outliers.md) | `tests/test_core.py`, `tests/test_homogeneity_and_outliers.py` |
+| **Control Charts (Shewhart, Westgard, CUSUM)** | `QualityControlLog` (`plot_shewhart`, `save_shewhart_html`, `evaluate_westgard_rules`, `compute_cusum`, `plot_cusum`, `save_cusum_html`) | [PR 3.3](specs/PR_3_3_westgard_cusum_pt.md) | `tests/test_qaqc_and_log.py`, `tests/test_westgard_cusum_pt.py` |
+| **Proficiency Testing Performance Scoring** | `compute_pt_scores()`, `evaluate_pt_table()` ($z$, $z'$, $\zeta$, $E_n$) in `isotools/metrology/pt.py` | [PR 3.3](specs/PR_3_3_westgard_cusum_pt.md) | `tests/test_westgard_cusum_pt.py`, `tests/test_synthetic_workflows.py` |
+| **ISO/IEC 17025 Excel & Interactive HTML Reporting** | Multi-sheet `export_batch_to_excel()` (`Results`, `QAQC`, `Uncertainty_Budget`, `Alerts`, `Replicates`, `Parameters`, `Homogeneity`, `PT_Scores`) & standalone Jinja2/Plotly HTML reports | — | `tests/test_reporting.py`, `tests/test_report_parameters.py`, `tests/test_examples_smoke.py` |
+
+---
+
+### Post-v1.0 Roadmap Items (Step 4 — Deferred)
+
+As tracked in [`BACKLOG.md`](../BACKLOG.md), specialized multi-vendor/compound-specific extensions are planned for Step 4 after `v1.0`:
+- Vendor-native readers for Elementar `lyticOS`/`IonOS`, Sercon, Nu, and Picarro/LGR CRDS exports (`BaseReader` subclasses)
+- Water $\text{CO}_2$-$\text{H}_2\text{O}$ / $\text{H}_2$-$\text{H}_2\text{O}$ equilibration and comparative equilibration for exchangeable $\delta^2\text{H}$
+- Instrument performance checks ($\text{H}_3^+$ factor, zero-enrichment stability)
+- Compound-specific GC-IRMS multi-peak workflows
