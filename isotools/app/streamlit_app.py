@@ -65,7 +65,12 @@ def _load_sidebar_logo_b64() -> Optional[str]:
         return None
 
 
-def _render_context_bar(slot: Any, batch_obj: Any = None, profile_obj: Optional[LabProfile] = None) -> None:
+def _render_context_bar(
+    slot: Any,
+    batch_obj: Any = None,
+    profile_obj: Optional[LabProfile] = None,
+    processed_ok: bool = False,
+) -> None:
     """Renders the compact persistent run-context status strip above the workflow tabs."""
     tech_short = {
         "ea_irms": "EA-IRMS",
@@ -101,11 +106,35 @@ def _render_context_bar(slot: Any, batch_obj: Any = None, profile_obj: Optional[
         total_n = len(batch_obj.replicates)
         incl_n = total_n - int(batch_obj.replicates["excluded"].sum())
         pills.append(f'<span class="iso-pill">{incl_n}/{total_n} valid</span>')
+        n_alerts = len(batch_obj.alerts)
+        if n_alerts == 0:
+            pills.append('<span class="iso-pill iso-pill-ok">0 alerts</span>')
+        else:
+            pills.append(f'<span class="iso-pill iso-pill-warn">{n_alerts} alert(s)</span>')
     pills.append(f'<span class="iso-pill">Stages: {html.escape(stages_text)}</span>')
+    if processed_ok and batch_obj is not None and getattr(batch_obj, "strategy", None) is not None:
+        r2_val = float(batch_obj.strategy.r_squared)
+        pills.append(f'<span class="iso-pill iso-pill-ok">Calibrated · R² = {r2_val:.4f}</span>')
+    elif batch_obj is not None:
+        pills.append('<span class="iso-pill">Uncalibrated</span>')
     if profile_obj is not None:
         pills.append(f'<span class="iso-pill">Profile: {html.escape(profile_obj.name)}</span>')
 
     slot.markdown(f'<div class="iso-context-bar">{"".join(pills)}</div>', unsafe_allow_html=True)
+
+
+def _style_qaqc_table(df: pd.DataFrame) -> Any:
+    """Applies soft emerald/crimson row highlights on `Within_Unc` for quick QA/QC scanning."""
+    if "Within_Unc" not in df.columns or df.empty:
+        return df
+
+    def _row_bg(row: pd.Series) -> List[str]:
+        val = row.get("Within_Unc")
+        if bool(val):
+            return ["background-color: #ecfdf5; color: #065f46"] * len(row)
+        return ["background-color: #fef2f2; color: #991b1b"] * len(row)
+
+    return df.style.apply(_row_bg, axis=1)
 
 
 def _render_cue(cue: Dict[str, Any]) -> None:
@@ -261,9 +290,78 @@ _init_defaults()
 st.markdown(
     """
     <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    html, body, [class*="css"] {
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
     .block-container {
-        padding-top: 2.1rem;
+        padding-top: 1.5rem;
         padding-bottom: 2.5rem;
+    }
+    .iso-masthead {
+        background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+        color: #ffffff;
+        padding: 1.05rem 1.4rem;
+        border-radius: 14px;
+        margin-bottom: 0.9rem;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.09);
+    }
+    .iso-masthead h1 {
+        margin: 0;
+        font-size: 1.38rem;
+        font-weight: 700;
+        letter-spacing: -0.015em;
+        color: #ffffff;
+        line-height: 1.25;
+    }
+    .iso-masthead p {
+        margin: 0.2rem 0 0 0;
+        font-size: 0.85rem;
+        color: #cbd5e1;
+        line-height: 1.4;
+    }
+    .iso-masthead-badge {
+        font-size: 0.72rem;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: #dbeafe;
+        background: rgba(37, 99, 235, 0.25);
+        border: 1px solid rgba(147, 197, 253, 0.35);
+        border-radius: 999px;
+        padding: 0.28rem 0.75rem;
+        white-space: nowrap;
+    }
+    [data-baseweb="tab-list"] {
+        gap: 0.35rem;
+        border-bottom: 1px solid #e2e8f0;
+        padding-bottom: 0.15rem;
+    }
+    [data-baseweb="tab"] {
+        border-radius: 8px 8px 0 0;
+        padding: 0.45rem 0.85rem;
+        font-weight: 500;
+        color: #475569;
+    }
+    [data-baseweb="tab"]:hover {
+        background-color: #eff6ff;
+        color: #1d4ed8;
+    }
+    [data-baseweb="tab"][aria-selected="true"] {
+        color: #1d4ed8;
+        font-weight: 600;
+        background-color: #eff6ff;
+    }
+    [data-testid="stVerticalBlockBorderWrapper"] {
+        background-color: #ffffff;
+        border-radius: 12px;
+        border-color: #e2e8f0;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
     }
     [data-testid="stMetric"] {
         background-color: #ffffff;
@@ -282,11 +380,12 @@ st.markdown(
         align-items: center;
         gap: 0.45rem;
         padding: 0.55rem 0.85rem;
-        margin: 0.35rem 0 0.75rem 0;
+        margin: 0.25rem 0 0.75rem 0;
         background: #ffffff;
         border: 1px solid #e2e8f0;
         border-radius: 10px;
-        font-size: 0.84rem;
+        font-size: 0.82rem;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
     }
     .iso-pill {
         display: inline-flex;
@@ -299,9 +398,27 @@ st.markdown(
         font-weight: 500;
     }
     .iso-pill-accent {
-        background: #f0fdfa;
-        color: #0f766e;
-        border-color: #99f6e4;
+        background: #eff6ff;
+        color: #1d4ed8;
+        border-color: #bfdbfe;
+        font-weight: 600;
+    }
+    .iso-pill-ok {
+        background: #ecfdf5;
+        color: #047857;
+        border-color: #a7f3d0;
+        font-weight: 600;
+    }
+    .iso-pill-warn {
+        background: #fffbeb;
+        color: #b45309;
+        border-color: #fde68a;
+        font-weight: 600;
+    }
+    .iso-pill-danger {
+        background: #fef2f2;
+        color: #b91c1c;
+        border-color: #fecaca;
         font-weight: 600;
     }
     .iso-step-strip {
@@ -315,10 +432,17 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-st.title("isotools — Interactive CF-IRMS Workbench")
-st.caption(
-    "Zero-code ISO/IEC 17025 & FIRMS 3rd Edition data reduction. "
-    "Runs 100% locally on your machine or in your browser — raw data never leaves your device."
+st.markdown(
+    """
+    <div class="iso-masthead">
+        <div>
+            <h1>isotools — Interactive CF-IRMS Workbench</h1>
+            <p>Zero-code stable isotope scale normalization, diagnostics, and uncertainty budgeting — 100% local in Python.</p>
+        </div>
+        <span class="iso-masthead-badge">ISO/IEC 17025 · FIRMS 3rd Ed.</span>
+    </div>
+    """,
+    unsafe_allow_html=True,
 )
 
 # --- Sidebar: Logo, Data Source, LabProfile, and Recipe Import ---
@@ -331,17 +455,17 @@ with st.sidebar:
                 background: #ffffff;
                 border: 1px solid #e2e8f0;
                 border-radius: 12px;
-                padding: 0.7rem 0.75rem 0.55rem 0.75rem;
-                margin-bottom: 0.9rem;
+                padding: 0.55rem 0.65rem 0.45rem 0.65rem;
+                margin-bottom: 0.75rem;
                 text-align: center;
                 box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
             ">
                 <img src="data:image/png;base64,{logo_b64}"
                      alt="LIH — Laboratorio de Isotopía Hidrológica"
-                     style="max-height: 112px; width: auto; display: block; margin: 0 auto;" />
+                     style="max-height: 84px; width: auto; display: block; margin: 0 auto;" />
                 <div style="
-                    margin-top: 0.45rem;
-                    font-size: 0.74rem;
+                    margin-top: 0.35rem;
+                    font-size: 0.72rem;
                     font-weight: 600;
                     color: #334155;
                     letter-spacing: 0.02em;
@@ -351,7 +475,7 @@ with st.sidebar:
             unsafe_allow_html=True,
         )
 
-    st.header("1. Data & Profiles")
+    st.header("Sequence Data")
 
     uploaded_data = st.file_uploader(
         "Sequence File (.xlsx, .xls, .csv, .tsv)",
@@ -381,27 +505,6 @@ with st.sidebar:
                 delimiter=st.session_state["delimiter"],
             )
 
-    st.markdown("**Or load a built-in CF-IRMS demo:**")
-    c_demo1, c_demo2 = st.columns(2)
-    if c_demo1.button("EA δ15N", use_container_width=True):
-        fname, dbytes, demo_recipe = build_demo_sequence_bytes("nitrogen_ea")
-        st.session_state["data_bytes"] = dbytes
-        st.session_state["data_name"] = fname
-        _apply_recipe_to_state(demo_recipe, lock_ingestion=True)
-        st.rerun()
-    if c_demo2.button("Water δ18O", use_container_width=True):
-        fname, dbytes, demo_recipe = build_demo_sequence_bytes("water_o18")
-        st.session_state["data_bytes"] = dbytes
-        st.session_state["data_name"] = fname
-        _apply_recipe_to_state(demo_recipe, lock_ingestion=True)
-        st.rerun()
-    if st.button("GasBench Carbonate δ18O (VPDB)", use_container_width=True):
-        fname, dbytes, demo_recipe = build_demo_sequence_bytes("carbonate_gasbench")
-        st.session_state["data_bytes"] = dbytes
-        st.session_state["data_name"] = fname
-        _apply_recipe_to_state(demo_recipe, lock_ingestion=True)
-        st.rerun()
-
     sheet_name: Union[int, str] = 0
     if st.session_state["data_bytes"] is not None:
         sheets = list_excel_sheets(st.session_state["data_bytes"], st.session_state["data_name"])
@@ -410,60 +513,81 @@ with st.sidebar:
         elif len(sheets) == 1:
             sheet_name = sheets[0]
 
-    st.divider()
-    uploaded_profile = st.file_uploader("Optional LabProfile (.toml)", type=["toml"])
-    active_profile: Optional[LabProfile] = None
-    if uploaded_profile is not None:
-        try:
-            prof_text = uploaded_profile.getvalue().decode("utf-8")
-            active_profile = LabProfile.from_toml_text(prof_text, source_name=uploaded_profile.name)
-            st.success(f"Loaded profile: {active_profile.name}")
-            prof_sig = f"{uploaded_profile.name}:{len(prof_text)}:{st.session_state['system_key']}"
-            if prof_sig != st.session_state.get("loaded_profile_sig"):
-                st.session_state["loaded_profile_sig"] = prof_sig
-                st.session_state["profile_lab_name"] = active_profile.name
-                st.session_state["custom_standards_df"] = _standards_to_df(active_profile.standards)
-                cur_sys = st.session_state["system_key"]
-                ov = active_profile.systems.get(cur_sys)
-                if ov is not None:
-                    if ov.technique:
-                        st.session_state["technique"] = ov.technique
-                    if ov.scale:
-                        st.session_state["scale"] = ov.scale
-                    if ov.header_row is not None:
-                        st.session_state["header_row"] = int(ov.header_row)
-                    if ov.delimiter is not None:
-                        st.session_state["delimiter"] = ov.delimiter
-                    if ov.decimal is not None:
-                        st.session_state["decimal"] = ov.decimal
-                    if ov.column_map:
-                        st.session_state["column_map"] = dict(ov.column_map)
-                        st.session_state["auto_map_locked"] = True
-                    if ov.peak_filter_mode:
-                        st.session_state["peak_filter_mode"] = ov.peak_filter_mode
-                    if ov.peak_filter_column:
-                        st.session_state["peak_filter_column"] = ov.peak_filter_column
-                    if ov.peak_filter_values is not None:
-                        st.session_state["peak_filter_values"] = list(ov.peak_filter_values)
-                    if ov.blank_identifier:
-                        st.session_state["blank_identifier"] = ov.blank_identifier
-                    if ov.method_precision is not None:
-                        st.session_state["profile_method_precision"] = float(ov.method_precision)
-        except Exception as exc:
-            st.error(f"Invalid LabProfile TOML: {exc}")
-
-    uploaded_recipe = st.file_uploader("Restore Saved Recipe (.toml)", type=["toml"])
-    if uploaded_recipe is not None and st.button("Apply Uploaded Recipe", use_container_width=True):
-        try:
-            loaded_recipe = RunRecipe.from_toml_text(
-                uploaded_recipe.getvalue().decode("utf-8"),
-                source_name=uploaded_recipe.name,
-            )
-            _apply_recipe_to_state(loaded_recipe, lock_ingestion=True)
-            st.success("Recipe applied.")
+    with st.expander("Built-in CF-IRMS Demos", expanded=False):
+        c_demo1, c_demo2 = st.columns(2)
+        if c_demo1.button("EA δ15N", use_container_width=True):
+            fname, dbytes, demo_recipe = build_demo_sequence_bytes("nitrogen_ea")
+            st.session_state["data_bytes"] = dbytes
+            st.session_state["data_name"] = fname
+            _apply_recipe_to_state(demo_recipe, lock_ingestion=True)
             st.rerun()
-        except Exception as exc:
-            st.error(f"Invalid Recipe TOML: {exc}")
+        if c_demo2.button("Water δ18O", use_container_width=True):
+            fname, dbytes, demo_recipe = build_demo_sequence_bytes("water_o18")
+            st.session_state["data_bytes"] = dbytes
+            st.session_state["data_name"] = fname
+            _apply_recipe_to_state(demo_recipe, lock_ingestion=True)
+            st.rerun()
+        if st.button("GasBench Carbonate δ18O (VPDB)", use_container_width=True):
+            fname, dbytes, demo_recipe = build_demo_sequence_bytes("carbonate_gasbench")
+            st.session_state["data_bytes"] = dbytes
+            st.session_state["data_name"] = fname
+            _apply_recipe_to_state(demo_recipe, lock_ingestion=True)
+            st.rerun()
+
+    active_profile: Optional[LabProfile] = None
+    with st.expander("LabProfile & Saved Recipe (.toml)", expanded=False):
+        uploaded_profile = st.file_uploader("Optional LabProfile (.toml)", type=["toml"])
+        if uploaded_profile is not None:
+            try:
+                prof_text = uploaded_profile.getvalue().decode("utf-8")
+                active_profile = LabProfile.from_toml_text(prof_text, source_name=uploaded_profile.name)
+                st.success(f"Loaded profile: {active_profile.name}")
+                prof_sig = f"{uploaded_profile.name}:{len(prof_text)}:{st.session_state['system_key']}"
+                if prof_sig != st.session_state.get("loaded_profile_sig"):
+                    st.session_state["loaded_profile_sig"] = prof_sig
+                    st.session_state["profile_lab_name"] = active_profile.name
+                    st.session_state["custom_standards_df"] = _standards_to_df(active_profile.standards)
+                    cur_sys = st.session_state["system_key"]
+                    ov = active_profile.systems.get(cur_sys)
+                    if ov is not None:
+                        if ov.technique:
+                            st.session_state["technique"] = ov.technique
+                        if ov.scale:
+                            st.session_state["scale"] = ov.scale
+                        if ov.header_row is not None:
+                            st.session_state["header_row"] = int(ov.header_row)
+                        if ov.delimiter is not None:
+                            st.session_state["delimiter"] = ov.delimiter
+                        if ov.decimal is not None:
+                            st.session_state["decimal"] = ov.decimal
+                        if ov.column_map:
+                            st.session_state["column_map"] = dict(ov.column_map)
+                            st.session_state["auto_map_locked"] = True
+                        if ov.peak_filter_mode:
+                            st.session_state["peak_filter_mode"] = ov.peak_filter_mode
+                        if ov.peak_filter_column:
+                            st.session_state["peak_filter_column"] = ov.peak_filter_column
+                        if ov.peak_filter_values is not None:
+                            st.session_state["peak_filter_values"] = list(ov.peak_filter_values)
+                        if ov.blank_identifier:
+                            st.session_state["blank_identifier"] = ov.blank_identifier
+                        if ov.method_precision is not None:
+                            st.session_state["profile_method_precision"] = float(ov.method_precision)
+            except Exception as exc:
+                st.error(f"Invalid LabProfile TOML: {exc}")
+
+        uploaded_recipe = st.file_uploader("Restore Saved Recipe (.toml)", type=["toml"])
+        if uploaded_recipe is not None and st.button("Apply Uploaded Recipe", use_container_width=True):
+            try:
+                loaded_recipe = RunRecipe.from_toml_text(
+                    uploaded_recipe.getvalue().decode("utf-8"),
+                    source_name=uploaded_recipe.name,
+                )
+                _apply_recipe_to_state(loaded_recipe, lock_ingestion=True)
+                st.success("Recipe applied.")
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Invalid Recipe TOML: {exc}")
 
 if st.session_state["data_bytes"] is None:
     with st.container(border=True):
@@ -949,58 +1073,64 @@ with tab_triage:
     m3.metric("Excluded", n_excl)
     m4.metric("Active Alerts", n_alerts)
 
-    if batch.alerts.empty:
-        st.success("0 active diagnostic alerts on the currently included injections.")
-    else:
-        st.warning(f"{len(batch.alerts)} diagnostic alert(s) detected:")
-        st.dataframe(batch.alerts, use_container_width=True, hide_index=True)
+    with st.container(border=True):
+        if batch.alerts.empty:
+            st.success("0 active diagnostic alerts on the currently included injections.")
+        else:
+            st.warning(f"{len(batch.alerts)} diagnostic alert(s) detected:")
+            st.dataframe(batch.alerts, use_container_width=True, hide_index=True)
 
-    st.plotly_chart(build_amplitude_triage_figure(batch), use_container_width=True, theme="streamlit")
+        st.plotly_chart(build_amplitude_triage_figure(batch), use_container_width=True, theme="streamlit")
 
-    c_q1, c_q2, c_q3, c_q4 = st.columns([1.2, 1.5, 1.5, 1.2])
-    first_k_val = c_q1.number_input("First-k injections/vial", min_value=1, max_value=10, value=1, step=1)
-    if c_q2.button("Exclude First-k per Block", use_container_width=True):
-        st.session_state["exclude_first_k"] = int(first_k_val)
-        st.rerun()
-    if c_q3.button("Exclude Alerted Rows", use_container_width=True, disabled=batch.alerts.empty):
-        alert_rows = [int(r) for r in batch.alerts["row"].dropna().tolist() if int(r) > 0]
-        st.session_state["excluded_rows"] = sorted(set(st.session_state["excluded_rows"]) | set(alert_rows))
-        st.rerun()
-    if c_q4.button("Reset Exclusions", use_container_width=True):
-        st.session_state["excluded_rows"] = []
-        st.session_state["exclude_first_k"] = None
-        st.rerun()
-
-    st.subheader("Injection Table (Toggle `excluded` checkboxes)")
-    display_cols = [
-        c
-        for c in [
-            "excluded",
-            "row",
-            "sample_name",
-            batch.config.target_column,
-            batch.config.amplitude_column,
-            batch.find_preferred_area_column(batch.replicates),
-            "amount",
-        ]
-        if c and c in batch.replicates.columns
-    ]
-    display_cols = list(dict.fromkeys(display_cols))
-    edited_df = st.data_editor(
-        batch.replicates[display_cols],
-        use_container_width=True,
-        hide_index=True,
-        disabled=[c for c in display_cols if c != "excluded"],
-        key="triage_editor",
-    )
-    if "row" in edited_df.columns:
-        checked_rows = sorted(edited_df.loc[edited_df["excluded"].astype(bool), "row"].dropna().astype(int).tolist())
-        if checked_rows != sorted(st.session_state["excluded_rows"]) and st.button(
-            "Apply Table Checkbox Changes", type="primary"
-        ):
-            st.session_state["excluded_rows"] = checked_rows
+    with st.container(border=True):
+        st.subheader("Quick Exclusions")
+        c_q1, c_q2, c_q3, c_q4 = st.columns([1.2, 1.5, 1.5, 1.2], vertical_alignment="bottom")
+        first_k_val = c_q1.number_input("First-k injections/vial", min_value=1, max_value=10, value=1, step=1)
+        if c_q2.button("Exclude First-k per Block", use_container_width=True):
+            st.session_state["exclude_first_k"] = int(first_k_val)
+            st.rerun()
+        if c_q3.button("Exclude Alerted Rows", use_container_width=True, disabled=batch.alerts.empty):
+            alert_rows = [int(r) for r in batch.alerts["row"].dropna().tolist() if int(r) > 0]
+            st.session_state["excluded_rows"] = sorted(set(st.session_state["excluded_rows"]) | set(alert_rows))
+            st.rerun()
+        if c_q4.button("Reset Exclusions", use_container_width=True):
+            st.session_state["excluded_rows"] = []
             st.session_state["exclude_first_k"] = None
             st.rerun()
+
+    with st.container(border=True):
+        st.subheader("Injection Table (Toggle `excluded` checkboxes)")
+        display_cols = [
+            c
+            for c in [
+                "excluded",
+                "row",
+                "sample_name",
+                batch.config.target_column,
+                batch.config.amplitude_column,
+                batch.find_preferred_area_column(batch.replicates),
+                "amount",
+            ]
+            if c and c in batch.replicates.columns
+        ]
+        display_cols = list(dict.fromkeys(display_cols))
+        edited_df = st.data_editor(
+            batch.replicates[display_cols],
+            use_container_width=True,
+            hide_index=True,
+            disabled=[c for c in display_cols if c != "excluded"],
+            key="triage_editor",
+        )
+        if "row" in edited_df.columns:
+            checked_rows = sorted(
+                edited_df.loc[edited_df["excluded"].astype(bool), "row"].dropna().astype(int).tolist()
+            )
+            if checked_rows != sorted(st.session_state["excluded_rows"]) and st.button(
+                "Apply Table Checkbox Changes", type="primary"
+            ):
+                st.session_state["excluded_rows"] = checked_rows
+                st.session_state["exclude_first_k"] = None
+                st.rerun()
 
 # === TAB 2: PRE-CALIBRATION CORRECTIONS ===
 with tab_corr:
@@ -1011,7 +1141,11 @@ with tab_corr:
     )
 
     # 0b. Memory
-    with st.expander("Stage 0b — Memory (Carryover) Correction", expanded=st.session_state["memory_enabled"]):
+    mem_status = "Active" if st.session_state["memory_enabled"] else "Off"
+    with st.expander(
+        f"Stage 0b — Memory (Carryover) Correction · {mem_status}",
+        expanded=st.session_state["memory_enabled"],
+    ):
         _render_cue(evaluate_memory_cue(batch, max_injections=int(st.session_state["memory_max_inj"])))
         mem_on = st.checkbox("Enable Memory Correction", value=bool(st.session_state["memory_enabled"]))
         st.session_state["memory_enabled"] = mem_on
@@ -1042,7 +1176,13 @@ with tab_corr:
             st.error(f"Memory correction failed: {exc}")
 
     # 1. Blank
-    with st.expander("Stage 1 — Blank Correction", expanded=st.session_state["blank_mode"] != "none"):
+    blk_status = (
+        f"Active ({st.session_state['blank_mode'].title()})" if st.session_state["blank_mode"] != "none" else "Off"
+    )
+    with st.expander(
+        f"Stage 1 — Blank Correction · {blk_status}",
+        expanded=st.session_state["blank_mode"] != "none",
+    ):
         default_blk_id = (
             st.session_state["blank_identifier"]
             or (active_profile.get_blank_identifier(batch.config) if active_profile else "")
@@ -1106,7 +1246,11 @@ with tab_corr:
             st.error(f"Indirect blank correction failed: {exc}")
 
     # 2. Linearity
-    with st.expander("Stage 2 — Signal Intensity Linearity Correction", expanded=st.session_state["linearity_enabled"]):
+    lin_status = "Active" if st.session_state["linearity_enabled"] else "Off"
+    with st.expander(
+        f"Stage 2 — Signal Intensity Linearity Correction · {lin_status}",
+        expanded=st.session_state["linearity_enabled"],
+    ):
         lin_mode = st.radio(
             "Linearity Slope Source",
             options=["inferred", "manual"],
@@ -1171,7 +1315,11 @@ with tab_corr:
             st.error(f"Linearity correction failed: {exc}")
 
     # 3. Drift
-    with st.expander("Stage 3 — Temporal Sequence Drift Correction", expanded=st.session_state["drift_enabled"]):
+    drf_status = f"Active ({st.session_state['drift_method'].title()})" if st.session_state["drift_enabled"] else "Off"
+    with st.expander(
+        f"Stage 3 — Temporal Sequence Drift Correction · {drf_status}",
+        expanded=st.session_state["drift_enabled"],
+    ):
         mon_opts = [""] + standard_options
         cur_mon = st.session_state["drift_monitor"] if st.session_state["drift_monitor"] in mon_opts else ""
         c_d1, c_d2 = st.columns(2)
@@ -1196,123 +1344,125 @@ with tab_corr:
             "Enable Drift Correction", value=bool(st.session_state["drift_enabled"])
         )
 
-_render_context_bar(context_bar_slot, batch_obj=batch, profile_obj=active_profile)
-
 # === TAB 3: CALIBRATION & QA/QC ===
 with tab_cal:
-    c_s1, c_s2, c_s3 = st.columns(3)
-    default_ancs = [a for a in st.session_state["anchors"] if a in standard_options]
-    if not default_ancs and len(detected_stds) >= 2:
-        default_ancs = detected_stds[:2]
-    sel_anchors = c_s1.multiselect("Calibration Anchors", options=standard_options, default=default_ancs)
-    st.session_state["anchors"] = sel_anchors
+    with st.container(border=True):
+        st.subheader("Calibration Setup & Standards")
+        c_s1, c_s2, c_s3 = st.columns(3)
+        default_ancs = [a for a in st.session_state["anchors"] if a in standard_options]
+        if not default_ancs and len(detected_stds) >= 2:
+            default_ancs = detected_stds[:2]
+        sel_anchors = c_s1.multiselect("Calibration Anchors", options=standard_options, default=default_ancs)
+        st.session_state["anchors"] = sel_anchors
 
-    sel_controls = c_s2.multiselect(
-        "QC Controls (Trueness)",
-        options=standard_options,
-        default=[c for c in st.session_state["controls"] if c in standard_options],
-    )
-    st.session_state["controls"] = sel_controls
+        sel_controls = c_s2.multiselect(
+            "QC Controls (Trueness)",
+            options=standard_options,
+            default=[c for c in st.session_state["controls"] if c in standard_options],
+        )
+        st.session_state["controls"] = sel_controls
 
-    default_drf_mons = [m for m in st.session_state["drift_monitors"] if m in standard_options]
-    if st.session_state["drift_monitor"] and st.session_state["drift_monitor"] in standard_options:
-        if st.session_state["drift_monitor"] not in default_drf_mons:
-            default_drf_mons = [st.session_state["drift_monitor"]] + default_drf_mons
-    sel_drift_mons = c_s3.multiselect("Drift Monitors", options=standard_options, default=default_drf_mons)
-    st.session_state["drift_monitors"] = sel_drift_mons
+        default_drf_mons = [m for m in st.session_state["drift_monitors"] if m in standard_options]
+        if st.session_state["drift_monitor"] and st.session_state["drift_monitor"] in standard_options:
+            if st.session_state["drift_monitor"] not in default_drf_mons:
+                default_drf_mons = [st.session_state["drift_monitor"]] + default_drf_mons
+        sel_drift_mons = c_s3.multiselect("Drift Monitors", options=standard_options, default=default_drf_mons)
+        st.session_state["drift_monitors"] = sel_drift_mons
 
-    selected_rms = list(dict.fromkeys(sel_anchors + sel_controls + sel_drift_mons))
-    missing_rms: List[str] = []
-    if selected_rms:
-        rm_scale = batch.config.scale.strip() if batch.config.scale else None
-        rm_editor_df, missing_rms = build_selected_rm_editor_df(
-            selected_rms,
-            target_column=batch.config.target_column,
-            scale=rm_scale,
-            custom_standards=batch.custom_standards,
-        )
-        compat_names = [""] + list_compatible_standard_names(
-            target_column=batch.config.target_column,
-            scale=rm_scale,
-            custom_standards=batch.custom_standards,
-        )
-        rm_title = (
-            f"Reference Material Values ({len(missing_rms)} unrecognized — fill below)"
-            if missing_rms
-            else "Reference Material Values (inspect or override certified δ / u)"
-        )
-        with st.expander(rm_title, expanded=bool(missing_rms)):
-            if missing_rms:
-                st.warning(
-                    f"Unrecognized material(s): {', '.join(missing_rms)}. "
-                    "Fill in `d_true` and `u_true` (1σ), or map `alias_of` to an existing RM, then click **Apply Reference Material Values**."
-                )
-            else:
-                st.caption(
-                    "Inspect active Reference Material values or override any certified δ / 1σ uncertainty for this batch "
-                    "(edits also sync to LabProfile export in Tab 0)."
-                )
-            edited_rm_df = st.data_editor(
-                rm_editor_df,
-                use_container_width=True,
-                hide_index=True,
-                disabled=["name", "status"],
-                column_config={
-                    "name": st.column_config.TextColumn("Material"),
-                    "status": st.column_config.TextColumn("Source"),
-                    "alias_of": st.column_config.SelectboxColumn(
-                        "Alias of existing RM",
-                        options=compat_names,
-                        help="Optional: copy certified values and aliases from a known standard.",
-                    ),
-                    "d_true": st.column_config.NumberColumn("d_true (‰)", format="%.4f"),
-                    "u_true": st.column_config.NumberColumn("u_true (1σ, ‰)", min_value=0.0, format="%.4f"),
-                    "scale": st.column_config.TextColumn("Scale"),
-                    "mass_fraction": st.column_config.NumberColumn("%Element", min_value=0.0, format="%.3f"),
-                    "u_mass_fraction": st.column_config.NumberColumn("u(%Element) (1σ)", min_value=0.0, format="%.3f"),
-                },
-                key="tab3_rm_editor",
+        selected_rms = list(dict.fromkeys(sel_anchors + sel_controls + sel_drift_mons))
+        missing_rms: List[str] = []
+        if selected_rms:
+            rm_scale = batch.config.scale.strip() if batch.config.scale else None
+            rm_editor_df, missing_rms = build_selected_rm_editor_df(
+                selected_rms,
+                target_column=batch.config.target_column,
+                scale=rm_scale,
+                custom_standards=batch.custom_standards,
             )
-            if st.button(
-                "Apply Reference Material Values",
-                type="primary" if missing_rms else "secondary",
-            ):
-                st.session_state["custom_standards_df"] = apply_rm_editor_edits(
-                    edited_df=edited_rm_df,
-                    original_df=rm_editor_df,
-                    existing_custom_df=st.session_state["custom_standards_df"],
-                    target_column=batch.config.target_column,
-                    default_scale=rm_scale or "",
-                    custom_standards=batch.custom_standards,
+            compat_names = [""] + list_compatible_standard_names(
+                target_column=batch.config.target_column,
+                scale=rm_scale,
+                custom_standards=batch.custom_standards,
+            )
+            rm_title = (
+                f"Reference Material Values ({len(missing_rms)} unrecognized — fill below)"
+                if missing_rms
+                else "Reference Material Values (inspect or override certified δ / u)"
+            )
+            with st.expander(rm_title, expanded=bool(missing_rms)):
+                if missing_rms:
+                    st.warning(
+                        f"Unrecognized material(s): {', '.join(missing_rms)}. "
+                        "Fill in `d_true` and `u_true` (1σ), or map `alias_of` to an existing RM, then click **Apply Reference Material Values**."
+                    )
+                else:
+                    st.caption(
+                        "Inspect active Reference Material values or override any certified δ / 1σ uncertainty for this batch "
+                        "(edits also sync to LabProfile export in Tab 0)."
+                    )
+                edited_rm_df = st.data_editor(
+                    rm_editor_df,
+                    use_container_width=True,
+                    hide_index=True,
+                    disabled=["name", "status"],
+                    column_config={
+                        "name": st.column_config.TextColumn("Material"),
+                        "status": st.column_config.TextColumn("Source"),
+                        "alias_of": st.column_config.SelectboxColumn(
+                            "Alias of existing RM",
+                            options=compat_names,
+                            help="Optional: copy certified values and aliases from a known standard.",
+                        ),
+                        "d_true": st.column_config.NumberColumn("d_true (‰)", format="%.4f"),
+                        "u_true": st.column_config.NumberColumn("u_true (1σ, ‰)", min_value=0.0, format="%.4f"),
+                        "scale": st.column_config.TextColumn("Scale"),
+                        "mass_fraction": st.column_config.NumberColumn("%Element", min_value=0.0, format="%.3f"),
+                        "u_mass_fraction": st.column_config.NumberColumn(
+                            "u(%Element) (1σ)", min_value=0.0, format="%.3f"
+                        ),
+                    },
+                    key="tab3_rm_editor",
                 )
-                st.rerun()
+                if st.button(
+                    "Apply Reference Material Values",
+                    type="primary" if missing_rms else "secondary",
+                ):
+                    st.session_state["custom_standards_df"] = apply_rm_editor_edits(
+                        edited_df=edited_rm_df,
+                        original_df=rm_editor_df,
+                        existing_custom_df=st.session_state["custom_standards_df"],
+                        target_column=batch.config.target_column,
+                        default_scale=rm_scale or "",
+                        custom_standards=batch.custom_standards,
+                    )
+                    st.rerun()
 
-    c_opt1, c_opt2, c_opt3 = st.columns(3)
-    strat_names = list(STRATEGY_REGISTRY.keys())
-    sel_strat = c_opt1.selectbox(
-        "Calibration Strategy",
-        options=strat_names,
-        index=strat_names.index(st.session_state["strategy"]),
-    )
-    st.session_state["strategy"] = sel_strat
-    st.session_state["use_method_precision"] = c_opt2.checkbox(
-        "Use Method Precision Floor Only",
-        value=bool(st.session_state["use_method_precision"]),
-    )
-    has_amount = "amount" in batch.replicates.columns and batch.replicates["amount"].notna().any()
-    st.session_state["elemental_enabled"] = c_opt3.checkbox(
-        f"Calibrate Elemental %{batch.config.element_symbol}",
-        value=bool(st.session_state["elemental_enabled"]) and has_amount,
-        disabled=not has_amount,
-    )
+        c_opt1, c_opt2, c_opt3 = st.columns(3, vertical_alignment="bottom")
+        strat_names = list(STRATEGY_REGISTRY.keys())
+        sel_strat = c_opt1.selectbox(
+            "Calibration Strategy",
+            options=strat_names,
+            index=strat_names.index(st.session_state["strategy"]),
+        )
+        st.session_state["strategy"] = sel_strat
+        st.session_state["use_method_precision"] = c_opt2.checkbox(
+            "Use Method Precision Floor Only",
+            value=bool(st.session_state["use_method_precision"]),
+        )
+        has_amount = "amount" in batch.replicates.columns and batch.replicates["amount"].notna().any()
+        st.session_state["elemental_enabled"] = c_opt3.checkbox(
+            f"Calibrate Elemental %{batch.config.element_symbol}",
+            value=bool(st.session_state["elemental_enabled"]) and has_amount,
+            disabled=not has_amount,
+        )
 
-    meta_file = st.file_uploader("Optional Sample Metadata (.csv)", type=["csv"], key="meta_csv")
-    meta_df: Optional[pd.DataFrame] = None
-    if meta_file is not None:
-        try:
-            meta_df = pd.read_csv(io.BytesIO(meta_file.getvalue()))
-        except Exception as exc:
-            st.error(f"Could not read metadata CSV: {exc}")
+        meta_file = st.file_uploader("Optional Sample Metadata (.csv)", type=["csv"], key="meta_csv")
+        meta_df: Optional[pd.DataFrame] = None
+        if meta_file is not None:
+            try:
+                meta_df = pd.read_csv(io.BytesIO(meta_file.getvalue()))
+            except Exception as exc:
+                st.error(f"Could not read metadata CSV: {exc}")
 
     # Build current RunRecipe and execute Batch pipeline deterministically
     recipe = RunRecipe(
@@ -1382,47 +1532,72 @@ with tab_cal:
             st.error(f"Calibration failed: {exc}")
 
     if processed_ok and batch.strategy is not None:
-        st.plotly_chart(build_calibration_figure(batch), use_container_width=True, theme="streamlit")
-        k1, k2, k3 = st.columns(3)
-        k1.metric("Calibration Slope", f"{batch.strategy.slope:.5f}")
-        k2.metric("Calibration Intercept", f"{batch.strategy.intercept:.4f}")
-        k3.metric("R²", f"{batch.strategy.r_squared:.5f}")
+        with st.container(border=True):
+            st.plotly_chart(build_calibration_figure(batch), use_container_width=True, theme="streamlit")
+            k1, k2, k3 = st.columns(3)
+            k1.metric("Calibration Slope", f"{batch.strategy.slope:.5f}")
+            k2.metric("Calibration Intercept", f"{batch.strategy.intercept:.4f}")
+            k3.metric("R²", f"{batch.strategy.r_squared:.5f}")
 
-        if hasattr(batch.strategy, "lack_of_fit_pvalue") and len(batch.anchors) >= 3:
-            s_yx = float(getattr(batch.strategy, "residual_std_err", 0.0))
-            red_chi2 = float(getattr(batch.strategy, "reduced_chi_squared", 0.0))
-            p_lof = float(getattr(batch.strategy, "lack_of_fit_pvalue", 1.0))
-            st.caption(
-                f"Multi-anchor goodness-of-fit: s_y/x = {s_yx:.4f} ‰, reduced χ² = {red_chi2:.3f}, p = {p_lof:.4g}"
-            )
+            if hasattr(batch.strategy, "lack_of_fit_pvalue") and len(batch.anchors) >= 3:
+                s_yx = float(getattr(batch.strategy, "residual_std_err", 0.0))
+                red_chi2 = float(getattr(batch.strategy, "reduced_chi_squared", 0.0))
+                p_lof = float(getattr(batch.strategy, "lack_of_fit_pvalue", 1.0))
+                st.caption(
+                    f"Multi-anchor goodness-of-fit: s_y/x = {s_yx:.4f} ‰, reduced χ² = {red_chi2:.3f}, p = {p_lof:.4g}"
+                )
 
-        qaqc_df = batch.get_qaqc(round_decimals=3)
-        st.subheader("Control Standards (QA/QC Trueness)")
-        if qaqc_df.empty:
-            st.info("No QC control standards selected.")
-        else:
-            st.dataframe(qaqc_df, use_container_width=True)
+        with st.container(border=True):
+            qaqc_df = batch.get_qaqc(round_decimals=3)
+            st.subheader("Control Standards (QA/QC Trueness)")
+            if qaqc_df.empty:
+                st.info("No QC control standards selected.")
+            else:
+                try:
+                    st.dataframe(_style_qaqc_table(qaqc_df), use_container_width=True)
+                except Exception:
+                    st.dataframe(qaqc_df, use_container_width=True)
 
-        if not batch.alerts.empty:
-            st.warning("Post-calibration diagnostic alerts:")
-            st.dataframe(batch.alerts, use_container_width=True, hide_index=True)
+            if not batch.alerts.empty:
+                st.warning("Post-calibration diagnostic alerts:")
+                st.dataframe(batch.alerts, use_container_width=True, hide_index=True)
+
+_render_context_bar(context_bar_slot, batch_obj=batch, profile_obj=active_profile, processed_ok=processed_ok)
 
 # === TAB 4: RESULTS & UNCERTAINTY ===
 with tab_res:
     if not processed_ok:
         st.info("Select calibration anchors in Tab 3 to compute final results and uncertainty budgets.")
     else:
-        rep_df = batch.get_report(round_decimals=3).copy()
-        if "eff_dof" in rep_df.columns:
-            rep_df["eff_dof"] = rep_df["eff_dof"].apply(lambda v: "∞" if pd.notna(v) and np.isinf(float(v)) else v)
-        st.subheader(
-            f"Calibrated Sample Results ({batch.config.scale or 'Custom Scale'} — k=1 u_c and Welch-Satterthwaite Expanded U)"
+        rep_raw = batch.get_report(round_decimals=None)
+        u1, u2, u3 = st.columns(3)
+        u1.metric("Reported Groups", len(rep_raw))
+        med_uc = (
+            float(rep_raw["combined_uncertainty"].dropna().median())
+            if "combined_uncertainty" in rep_raw.columns and rep_raw["combined_uncertainty"].notna().any()
+            else np.nan
         )
-        st.dataframe(rep_df, use_container_width=True)
+        u2.metric("Median u_c (k=1)", f"{med_uc:.3f} ‰" if pd.notna(med_uc) else "—")
+        med_u_exp = (
+            float(rep_raw["expanded_uncertainty"].dropna().median())
+            if "expanded_uncertainty" in rep_raw.columns and rep_raw["expanded_uncertainty"].notna().any()
+            else np.nan
+        )
+        u3.metric("Median Expanded U (95%)", f"{med_u_exp:.3f} ‰" if pd.notna(med_u_exp) else "—")
 
-        st.plotly_chart(build_uncertainty_budget_figure(batch), use_container_width=True, theme="streamlit")
-        with st.expander("Numerical Uncertainty Budget (% Variance Contribution)"):
-            st.dataframe(batch.get_uncertainty_budget(round_decimals=2), use_container_width=True)
+        with st.container(border=True):
+            rep_df = batch.get_report(round_decimals=3).copy()
+            if "eff_dof" in rep_df.columns:
+                rep_df["eff_dof"] = rep_df["eff_dof"].apply(lambda v: "∞" if pd.notna(v) and np.isinf(float(v)) else v)
+            st.subheader(
+                f"Calibrated Sample Results ({batch.config.scale or 'Custom Scale'} — k=1 u_c and Welch-Satterthwaite Expanded U)"
+            )
+            st.dataframe(rep_df, use_container_width=True)
+
+        with st.container(border=True):
+            st.plotly_chart(build_uncertainty_budget_figure(batch), use_container_width=True, theme="streamlit")
+            with st.expander("Numerical Uncertainty Budget (% Variance Contribution)"):
+                st.dataframe(batch.get_uncertainty_budget(round_decimals=2), use_container_width=True)
 
         with st.expander("Advanced Metrology — GUM-S1 Monte Carlo Verification"):
             mc_dist = st.radio("Sampling Distribution", options=["normal", "student_t"], horizontal=True)
@@ -1441,42 +1616,53 @@ with tab_res:
 
 # === TAB 5: EXPORT & RECIPE ===
 with tab_export:
-    st.session_state["notes"] = st.text_area(
-        "Analyst Justification / Audit Notes (stored inside recipe.toml)",
-        value=st.session_state.get("notes", ""),
-        height=100,
-    )
-    recipe.notes = st.session_state["notes"]
-    recipe_toml_str = recipe.to_toml()
+    with st.container(border=True):
+        st.subheader("Audit Notes & Downloads")
+        st.session_state["notes"] = st.text_area(
+            "Analyst Justification / Audit Notes (stored inside recipe.toml)",
+            value=st.session_state.get("notes", ""),
+            height=100,
+        )
+        recipe.notes = st.session_state["notes"]
+        recipe_toml_str = recipe.to_toml()
 
-    c_e1, c_e2, c_e3 = st.columns(3)
-    c_e1.download_button(
-        "Download Reproducible recipe.toml",
-        data=recipe_toml_str.encode("utf-8"),
-        file_name=f"{batch.filename.rsplit('.', 1)[0]}_recipe.toml",
-        mime="application/toml",
-        use_container_width=True,
-    )
-
-    if processed_ok:
-        offline_html = st.checkbox("Embed offline Plotly JS inside HTML report", value=True)
-        lab_label = active_profile.name if active_profile else st.session_state["profile_lab_name"]
-        c_e2.download_button(
-            "Download ISO 17025 Excel (.xlsx)",
-            data=export_excel_bytes(batch),
-            file_name=f"{batch.filename.rsplit('.', 1)[0]}_Report.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        c_e1, c_e2, c_e3 = st.columns(3)
+        c_e1.download_button(
+            "Download Reproducible recipe.toml",
+            data=recipe_toml_str.encode("utf-8"),
+            file_name=f"{batch.filename.rsplit('.', 1)[0]}_recipe.toml",
+            mime="application/toml",
             use_container_width=True,
         )
-        c_e3.download_button(
-            "Download HTML Report (.html)",
-            data=export_html_bytes(batch, offline=offline_html, lab_name=lab_label),
-            file_name=f"{batch.filename.rsplit('.', 1)[0]}_Report.html",
-            mime="text/html",
-            use_container_width=True,
-        )
-    else:
-        c_e2.info("Process calibration in Tab 3 to export Excel/HTML.")
+
+        if processed_ok:
+            lab_label = active_profile.name if active_profile else st.session_state["profile_lab_name"]
+            c_opts1, c_opts2 = st.columns(2)
+            offline_html = c_opts1.checkbox("Embed offline Plotly JS inside HTML report", value=True)
+            include_logo = c_opts2.checkbox("Include LIH logo in HTML report", value=True)
+            c_e2.download_button(
+                "Download ISO 17025 Excel (.xlsx)",
+                data=export_excel_bytes(batch),
+                file_name=f"{batch.filename.rsplit('.', 1)[0]}_Report.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                type="primary",
+                use_container_width=True,
+            )
+            c_e3.download_button(
+                "Download HTML Report (.html)",
+                data=export_html_bytes(
+                    batch,
+                    offline=offline_html,
+                    lab_name=lab_label,
+                    include_default_logo=include_logo,
+                ),
+                file_name=f"{batch.filename.rsplit('.', 1)[0]}_Report.html",
+                mime="text/html",
+                type="primary",
+                use_container_width=True,
+            )
+        else:
+            c_e2.info("Process calibration in Tab 3 to export Excel/HTML.")
 
     with st.expander("Preview recipe.toml", expanded=True):
         st.code(recipe_toml_str, language="toml")

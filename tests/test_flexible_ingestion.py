@@ -561,3 +561,6 @@ def test_tab3_rm_editor_new_alias_and_override() -> None:
     qaqc = batch.get_qaqc()
     assert "QC" in qaqc.index and "CH6_local" in qaqc.index
     assert float(qaqc.loc["QC", "True_Value"]) == pytest.approx(-28.82)
+
+    html_with_logo = export_html_bytes(batch, offline=False, include_default_logo=True)
+    assert b"data:image/png;base64," in html_with_logo

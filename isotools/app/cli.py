@@ -22,9 +22,9 @@ def main() -> None:
     user_args = list(sys.argv[1:])
     default_theme_flags = {
         "--theme.base": "light",
-        "--theme.primaryColor": "#0F766E",
+        "--theme.primaryColor": "#1D4ED8",
         "--theme.backgroundColor": "#F8FAFC",
-        "--theme.secondaryBackgroundColor": "#EEF2F6",
+        "--theme.secondaryBackgroundColor": "#F1F5F9",
         "--theme.textColor": "#0F172A",
     }
     theme_args: list[str] = []

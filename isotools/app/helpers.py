@@ -3,6 +3,7 @@ Pure-Python workbench helpers for the interactive IRMS app (zero Streamlit depen
 Provides in-memory I/O, contextual analyst action cues, Plotly diagnostics, and demos.
 """
 
+import importlib.resources
 import io
 import tempfile
 from pathlib import Path
@@ -580,7 +581,7 @@ def build_amplitude_triage_figure(batch: Batch) -> go.Figure:
                 y=valid[signal_col].tolist(),
                 mode="markers",
                 name="Included",
-                marker=dict(size=9, color="#0F766E"),
+                marker=dict(size=9, color="#2563EB"),
                 text=valid["sample_name"].tolist(),
                 hovertemplate="<b>%{text}</b><br>Row: %{x}<br>Signal: %{y:.1f}<extra></extra>",
             )
@@ -592,7 +593,7 @@ def build_amplitude_triage_figure(batch: Batch) -> go.Figure:
                 y=excluded[signal_col].tolist(),
                 mode="markers",
                 name="Excluded",
-                marker=dict(size=10, color="#DC2626", symbol="x"),
+                marker=dict(size=10, color="#EF4444", symbol="x"),
                 text=excluded["sample_name"].tolist(),
                 hovertemplate="<b>%{text} (Excluded)</b><br>Row: %{x}<br>Signal: %{y:.1f}<extra></extra>",
             )
@@ -601,8 +602,8 @@ def build_amplitude_triage_figure(batch: Batch) -> go.Figure:
     med_val = pd.to_numeric(valid[signal_col], errors="coerce").median() if not valid.empty else np.nan
     if pd.notna(med_val) and med_val > 0:
         fig.add_hline(y=float(med_val), line_dash="solid", line_color="#64748B", annotation_text="Median")
-        fig.add_hline(y=float(0.5 * med_val), line_dash="dot", line_color="#D97706", annotation_text="0.5×")
-        fig.add_hline(y=float(2.0 * med_val), line_dash="dot", line_color="#D97706", annotation_text="2.0×")
+        fig.add_hline(y=float(0.5 * med_val), line_dash="dot", line_color="#F59E0B", annotation_text="0.5×")
+        fig.add_hline(y=float(2.0 * med_val), line_dash="dot", line_color="#F59E0B", annotation_text="2.0×")
 
     return _apply_workbench_plot_style(
         fig,
@@ -637,7 +638,7 @@ def build_linearity_figure(
     if sub.empty:
         return _apply_workbench_plot_style(fig, "Linearity Preview (no matching replicates)", height=340)
 
-    palette = ["#0F766E", "#0284C7", "#6366F1", "#D97706"]
+    palette = ["#2563EB", "#0EA5E9", "#10B981", "#6366F1"]
     for idx, (sname, grp) in enumerate(sub.groupby("sample_name")):
         fig.add_trace(
             go.Scatter(
@@ -662,7 +663,7 @@ def build_linearity_figure(
                 y=(slope * x_line + intercept).tolist(),
                 mode="lines",
                 name=f"OLS (slope={slope:.5f}, p={p_val:.3g}, R²={r_val**2:.3f})",
-                line=dict(color="#D97706", dash="dash", width=2),
+                line=dict(color="#F59E0B", dash="dash", width=2),
             )
         )
 
@@ -708,7 +709,7 @@ def build_drift_figure(
                     y=mon_df[y_col].tolist(),
                     mode="markers",
                     name=f"Monitor: {monitor_name}",
-                    marker=dict(size=10, color="#0284C7", line=dict(width=1, color="#0F172A")),
+                    marker=dict(size=10, color="#2563EB", line=dict(width=1, color="#0F172A")),
                     text=mon_df["sample_name"].tolist(),
                 )
             )
@@ -784,7 +785,7 @@ def build_calibration_figure(batch: Batch) -> go.Figure:
     if anc.empty:
         return _apply_workbench_plot_style(fig, "Calibration Curve (no anchor rows)", height=360)
 
-    palette = ["#0F766E", "#0284C7", "#6366F1", "#D97706"]
+    palette = ["#2563EB", "#0EA5E9", "#10B981", "#6366F1"]
     if type(batch.strategy).__name__ == "SinglePointOffset" or anc["canonical_name"].nunique() == 1:
         for idx, (name, grp) in enumerate(anc.groupby("canonical_name")):
             fig.add_trace(
@@ -796,7 +797,7 @@ def build_calibration_figure(batch: Batch) -> go.Figure:
                     marker=dict(size=9, color=palette[idx % len(palette)]),
                 )
             )
-            fig.add_hline(y=float(batch.anchors[str(name)].d_true), line_dash="dash", line_color="#0F766E")
+            fig.add_hline(y=float(batch.anchors[str(name)].d_true), line_dash="dash", line_color="#10B981")
         return _apply_workbench_plot_style(
             fig,
             "Single-Point Offset Calibration",
@@ -847,11 +848,11 @@ def build_uncertainty_budget_figure(batch: Batch) -> go.Figure:
     budget = batch.get_uncertainty_budget(round_decimals=None)
     samples = [str(idx) for idx in budget.index]
     components = [
-        ("pct_measurement", "Measurement", "#0284C7"),
-        ("pct_anchors", "Anchors", "#0F766E"),
-        ("pct_blank", "Blank", "#D97706"),
+        ("pct_measurement", "Measurement", "#2563EB"),
+        ("pct_anchors", "Anchors", "#10B981"),
+        ("pct_blank", "Blank", "#F59E0B"),
         ("pct_linearity", "Linearity", "#6366F1"),
-        ("pct_drift", "Drift", "#DC2626"),
+        ("pct_drift", "Drift", "#EF4444"),
     ]
     for col, label, color in components:
         if col in budget.columns:
@@ -883,11 +884,27 @@ def export_excel_bytes(batch: Batch, round_decimals: Optional[int] = None) -> by
         return out_path.read_bytes()
 
 
-def export_html_bytes(batch: Batch, offline: bool = True, lab_name: Optional[str] = None) -> bytes:
+def export_html_bytes(
+    batch: Batch,
+    offline: bool = True,
+    lab_name: Optional[str] = None,
+    logo_path: Optional[str] = None,
+    include_default_logo: bool = False,
+) -> bytes:
     """Exports a Batch to a standalone HTML report in memory."""
     with tempfile.TemporaryDirectory() as tmpdir:
-        out_path = Path(tmpdir) / "report.html"
-        batch.save_html_report(str(out_path), offline=offline, lab_name=lab_name)
+        tmp_root = Path(tmpdir)
+        resolved_logo = logo_path
+        if resolved_logo is None and include_default_logo and not (batch.profile and batch.profile.logo_path):
+            try:
+                raw_png = importlib.resources.files("isotools.app").joinpath("assets/isologo_lih.png").read_bytes()
+                logo_file = tmp_root / "isologo_lih.png"
+                logo_file.write_bytes(raw_png)
+                resolved_logo = str(logo_file)
+            except Exception:
+                resolved_logo = None
+        out_path = tmp_root / "report.html"
+        batch.save_html_report(str(out_path), offline=offline, lab_name=lab_name, logo_path=resolved_logo)
         return out_path.read_bytes()
 
 
