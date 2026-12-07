@@ -95,6 +95,10 @@ isotools/
 │   │   ├── __init__.py
 │   │   ├── snapshots.json      # Frozen v0.1.0 numerical outputs (1e-12 oracle)
 │   │   └── test_golden_pipelines.py
+│   ├── synthetic/              # Physics-based forward simulator & workflow scenarios
+│   │   ├── __init__.py
+│   │   ├── scenarios.py
+│   │   └── simulator.py
 │   ├── test_carbon.py
 │   ├── test_core.py
 │   ├── test_drift.py
@@ -113,6 +117,7 @@ isotools/
 │   ├── test_standards_expanded.py
 │   ├── test_strategies.py
 │   ├── test_sulfur.py
+│   ├── test_synthetic_workflows.py
 │   ├── test_uncertainty_budget.py
 │   ├── test_weighted_york_and_pit.py
 │   └── test_westgard_cusum_pt.py

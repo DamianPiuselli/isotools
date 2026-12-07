@@ -67,4 +67,7 @@ no_implicit_optional = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "slow: marks slower Monte Carlo / empirical coverage verification tests",
+]
 
