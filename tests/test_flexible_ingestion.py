@@ -25,6 +25,8 @@ from isotools import (
 from isotools.app.helpers import (
     build_demo_sequence_bytes,
     detect_known_standards,
+    evaluate_blank_cue,
+    evaluate_linearity_cue,
     export_excel_bytes,
     export_html_bytes,
     load_batch_from_bytes,
@@ -381,3 +383,71 @@ def test_carbonate_gasbench_demo_end_to_end() -> None:
     html = export_html_bytes(batch, offline=False)
     assert len(xlsx) > 1000
     assert len(html) > 1000
+
+
+def test_shared_peak_area_and_amplitude_column_mapping(tmp_path: Path) -> None:
+    """
+    Regression test: mapping the same raw column (e.g. 'Peak area') to both `area` and `amplitude`
+    must preserve `area_all` rather than overwriting it with `amp_*`.
+    """
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    assert ws is not None
+    ws.append(["IonOS Bulk Summary", None, None, None, None])
+    ws.append(["Position", "Identity", "Measured isotope delta", "Peak area", "Dilution"])
+    ws.append([None, None, None, None, None])
+    ws.append([None, None, "‰", "mV.s", "%"])
+    ws.append([1, "Blank", -21.3076, 2.4458, 0])
+    ws.append([2, "Blank", -21.1000, 2.5000, 0])
+    ws.append([3, "USGS40", -27.5974, 209.445, 0])
+    ws.append([4, "USGS40", -27.5500, 240.000, 0])
+    ws.append([5, "USGS40", -27.5100, 270.000, 0])
+    ws.append([6, "USGS41a", 33.8052, 220.414, 0])
+    ws.append([7, "QC", -29.5308, 355.189, 0])
+
+    xlsx_path = tmp_path / "ionos_summary.xlsx"
+    wb.save(xlsx_path)
+    raw_bytes = xlsx_path.read_bytes()
+
+    hdr = detect_header_row(raw_bytes, "ionos_summary.xlsx")
+    assert hdr == 1
+
+    _, guessed = guess_column_map(
+        ["Position", "Identity", "Measured isotope delta", "Peak area", "Dilution"],
+        target_column="d13c",
+    )
+    assert guessed["row"] == "Position"
+    assert guessed["sample_name"] == "Identity"
+    assert guessed["raw_delta"] == "Measured isotope delta"
+    assert guessed["area"] == "Peak area"
+
+    spec = IngestionSpec(
+        technique="ea_irms",
+        scale="VPDB",
+        header_row=hdr,
+        column_map={
+            **guessed,
+            "amplitude": "Peak area",  # User shares the same column for both area & amplitude
+        },
+        peak_filter_mode="none",
+    )
+    cfg = build_config_from_ingestion(CARBON_13C, spec)
+    assert cfg.area_column == "area_all"
+    assert cfg.amplitude_column == "area_all"
+    assert cfg.column_mapping["Peak area"] == "area_all"
+
+    batch = load_batch_from_bytes(raw_bytes, "ionos_summary.xlsx", config=cfg, header_row=hdr)
+    assert "area_all" in batch.replicates.columns
+    assert batch.find_preferred_area_column(batch.replicates) == "area_all"
+
+    blk_cue = evaluate_blank_cue(batch, "Blank")
+    assert blk_cue["status"] != "unavailable"
+    lin_cue = evaluate_linearity_cue(batch, "USGS40")
+    assert lin_cue["status"] != "unavailable"
+
+    batch.apply_blank_correction("Blank")
+    assert batch.blank_correction_applied
+    batch.apply_linearity_correction(substance_name="USGS40")
+    assert batch.linearity_correction_applied

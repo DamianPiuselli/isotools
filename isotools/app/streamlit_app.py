@@ -413,7 +413,7 @@ with tab_import:
     st.divider()
     st.subheader("B. File Layout & Raw Table Preview")
     is_excel = st.session_state["data_name"].lower().endswith((".xlsx", ".xls", ".xlsm"))
-    c_f1, c_f2, c_f3, c_f4, c_f5 = st.columns([1.0, 1.0, 1.0, 1.4, 1.3])
+    c_f1, c_f2, c_f3, c_f4, c_f5 = st.columns([1.0, 1.0, 1.0, 1.4, 1.3], vertical_alignment="bottom")
     new_hdr = int(
         c_f1.number_input("Header Row (0-based)", min_value=0, max_value=50, value=int(st.session_state["header_row"]))
     )
@@ -525,6 +525,22 @@ with tab_import:
             if picked is not None:
                 updated_col_map[role] = str(picked)
         st.session_state["column_map"] = updated_col_map
+
+        # Feedback on shared or conflicting column assignments
+        rev_roles: Dict[str, List[str]] = {}
+        for r_key, raw_col_val in updated_col_map.items():
+            rev_roles.setdefault(raw_col_val, []).append(r_key)
+        for raw_col_val, mapped_roles in rev_roles.items():
+            if len(mapped_roles) > 1:
+                if set(mapped_roles) == {"area", "amplitude"}:
+                    st.caption(
+                        f"Sharing `{raw_col_val}` for both **Peak Area** (blank/linearity/%Element) and **Signal** triage."
+                    )
+                else:
+                    st.warning(
+                        f"Column `{raw_col_val}` is assigned to multiple roles ({', '.join(mapped_roles)}); "
+                        "keep each required role on its own column."
+                    )
 
         # Visual Peak Picker
         mapped_peak_col = updated_col_map.get("peak_nr")

@@ -87,8 +87,17 @@ VENDOR_PRESETS: Dict[str, Dict[str, Any]] = {
     "generic": {
         "label": "Generic CF-IRMS Table",
         "synonyms": {
-            "sample_name": ["sample_name", "Sample", "Sample ID", "Sample Name", "Name", "ID", "Identifier 1"],
-            "row": ["row", "Row", "Order", "Run", "Index", "Seq", "#"],
+            "sample_name": [
+                "sample_name",
+                "Sample",
+                "Sample ID",
+                "Sample Name",
+                "Identity",
+                "Name",
+                "ID",
+                "Identifier 1",
+            ],
+            "row": ["row", "Row", "Position", "Order", "Run", "Index", "Seq", "#"],
             "peak_nr": ["peak_nr", "Peak Nr", "Peak", "Component", "Species"],
             "area": ["area_all", "Area", "Total Area", "Peak Area", "Area All", "Intensity"],
             "amplitude": ["Amplitude", "Signal", "Signal_44", "Signal_28", "Height", "Ampl"],
@@ -208,8 +217,10 @@ def detect_header_row(
 
     header_tokens = {
         "row",
+        "position",
         "identifier1",
         "ident1",
+        "identity",
         "sample",
         "samplename",
         "sampleid",
@@ -225,6 +236,7 @@ def detect_header_row(
         "amount",
         "weight",
         "mass",
+        "measuredisotopedelta",
         "d15n",
         "d13c",
         "d18o",
@@ -344,7 +356,20 @@ def guess_column_map(
         mapping: Dict[str, str] = {}
 
         delta_cands = list(preset.get("delta_synonyms", {}).get(target_key, []))
-        delta_cands.extend([target_key, "delta", "d_raw", "d13c", "d15n", "d18o", "d2h", "d34s"])
+        delta_cands.extend(
+            [
+                target_key,
+                "Measured isotope delta",
+                "isotope delta",
+                "delta",
+                "d_raw",
+                "d13c",
+                "d15n",
+                "d18o",
+                "d2h",
+                "d34s",
+            ]
+        )
 
         # Pass 1: exact normalized matches across all roles (prevents e.g. 'Peak' stealing 'Peak Area')
         delta_col = _match_column(delta_cands, cols, used, allow_substring=False)
@@ -459,13 +484,46 @@ def build_config_from_ingestion(
         "comment": "comment",
     }
 
+    role_priority = (
+        "sample_name",
+        "raw_delta",
+        "row",
+        "peak_nr",
+        "area",
+        "amplitude",
+        "amount",
+        "comment",
+    )
     explicit_internals: set[str] = set()
     new_mapping: Dict[str, str] = {}
+    resolved_internals: Dict[str, str] = {}
+
+    for role in role_priority:
+        if role not in spec.column_map:
+            continue
+        raw_clean = str(spec.column_map[role]).strip()
+        internal = role_to_internal.get(role)
+        if not raw_clean or not internal:
+            continue
+        if raw_clean in new_mapping:
+            # Do not overwrite a higher-priority role when two roles share one raw column
+            # (e.g. 'Peak area' selected for both area and amplitude).
+            resolved_internals[role] = new_mapping[raw_clean]
+            explicit_internals.add(internal)
+            continue
+        new_mapping[raw_clean] = internal
+        resolved_internals[role] = internal
+        explicit_internals.add(internal)
+
+    # Handle any unrecognized custom keys deterministically if present
     for role, raw_col in spec.column_map.items():
+        if role in role_priority:
+            continue
         raw_clean = str(raw_col).strip()
         internal = role_to_internal.get(role)
-        if raw_clean and internal:
+        if raw_clean and internal and raw_clean not in new_mapping:
             new_mapping[raw_clean] = internal
+            resolved_internals[role] = internal
             explicit_internals.add(internal)
 
     # Retain base mappings only for auxiliary roles when spec.column_map is non-empty
@@ -489,10 +547,10 @@ def build_config_from_ingestion(
         updates["element_symbol"] = custom_element_symbol.strip()
     if spec.scale is not None and spec.scale.strip():
         updates["scale"] = spec.scale.strip()
-    if "area" in spec.column_map and spec.column_map["area"].strip():
-        updates["area_column"] = area_internal
-    if "amplitude" in spec.column_map and spec.column_map["amplitude"].strip():
-        updates["amplitude_column"] = amp_internal
+    if "area" in resolved_internals:
+        updates["area_column"] = resolved_internals["area"]
+    if "amplitude" in resolved_internals:
+        updates["amplitude_column"] = resolved_internals["amplitude"]
     if method_precision is not None:
         updates["method_precision"] = float(method_precision)
     if absolute_range is not None:
