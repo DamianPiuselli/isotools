@@ -169,6 +169,45 @@ USGS63_N = ReferenceMaterial(
     citation="Schimmelmann et al. (2016); USGS RSIL Certificate",
 )
 
+USGS64_N = ReferenceMaterial(
+    name="USGS64_N",
+    d_true=1.76,
+    u_true=0.06,
+    aliases=["USGS64", "USGS-64"],
+    target_column="d15n",
+    mass_fraction=18.66,
+    category="secondary",
+    matrix="glycine",
+    scale="AIR-N2",
+    citation="Schimmelmann et al. (2016); USGS RSIL Certificate",
+)
+
+USGS65_N = ReferenceMaterial(
+    name="USGS65_N",
+    d_true=20.68,
+    u_true=0.06,
+    aliases=["USGS65", "USGS-65"],
+    target_column="d15n",
+    mass_fraction=18.66,
+    category="secondary",
+    matrix="glycine",
+    scale="AIR-N2",
+    citation="Schimmelmann et al. (2016); USGS RSIL Certificate",
+)
+
+USGS66_N = ReferenceMaterial(
+    name="USGS66_N",
+    d_true=40.83,
+    u_true=0.06,
+    aliases=["USGS66", "USGS-66"],
+    target_column="d15n",
+    mass_fraction=18.66,
+    category="secondary",
+    matrix="glycine",
+    scale="AIR-N2",
+    citation="Schimmelmann et al. (2016); USGS RSIL Certificate",
+)
+
 # =============================================================================
 # 2. WATER STANDARDS - HYDROGEN (d2h vs. VSMOW-SLAP)
 # =============================================================================
@@ -592,6 +631,45 @@ USGS63_C = ReferenceMaterial(
     citation="Schimmelmann et al. (2016); USGS RSIL Certificate",
 )
 
+USGS64_C = ReferenceMaterial(
+    name="USGS64_C",
+    d_true=-40.81,
+    u_true=0.04,
+    aliases=["USGS64", "USGS-64"],
+    target_column="d13c",
+    mass_fraction=32.00,
+    category="secondary",
+    matrix="glycine",
+    scale="VPDB",
+    citation="Schimmelmann et al. (2016); USGS RSIL Certificate",
+)
+
+USGS65_C = ReferenceMaterial(
+    name="USGS65_C",
+    d_true=-20.29,
+    u_true=0.04,
+    aliases=["USGS65", "USGS-65"],
+    target_column="d13c",
+    mass_fraction=32.00,
+    category="secondary",
+    matrix="glycine",
+    scale="VPDB",
+    citation="Schimmelmann et al. (2016); USGS RSIL Certificate",
+)
+
+USGS66_C = ReferenceMaterial(
+    name="USGS66_C",
+    d_true=-0.67,
+    u_true=0.04,
+    aliases=["USGS66", "USGS-66"],
+    target_column="d13c",
+    mass_fraction=32.00,
+    category="secondary",
+    matrix="glycine",
+    scale="VPDB",
+    citation="Schimmelmann et al. (2016); USGS RSIL Certificate",
+)
+
 # Note: IAEA-601 is certified for d18O; d13C = -28.81 ± 0.04 ‰ is an IAEA information value.
 IAEA601_C = ReferenceMaterial(
     name="IAEA-601_C",
@@ -863,6 +941,9 @@ INTERNATIONAL_STANDARDS: List[ReferenceMaterial] = [
     USGS61_N,
     USGS62_N,
     USGS63_N,
+    USGS64_N,
+    USGS65_N,
+    USGS66_N,
     # Water 2H
     VSMOW_H,
     SLAP_H,
@@ -900,6 +981,9 @@ INTERNATIONAL_STANDARDS: List[ReferenceMaterial] = [
     USGS61_C,
     USGS62_C,
     USGS63_C,
+    USGS64_C,
+    USGS65_C,
+    USGS66_C,
     IAEA601_C,
     LSVEC_C,
     # Sulfur 34S

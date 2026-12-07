@@ -23,12 +23,15 @@ from isotools import (
     scales_compatible,
 )
 from isotools.app.helpers import (
+    apply_rm_editor_edits,
     build_demo_sequence_bytes,
+    build_selected_rm_editor_df,
     detect_known_standards,
     evaluate_blank_cue,
     evaluate_linearity_cue,
     export_excel_bytes,
     export_html_bytes,
+    list_compatible_standard_names,
     load_batch_from_bytes,
 )
 from isotools.profiles.ingestion import (
@@ -37,7 +40,20 @@ from isotools.profiles.ingestion import (
     guess_column_map,
     summarize_peak_candidates,
 )
-from isotools.standards import IAEA603_O, LSVEC_C, NBS18_O, NBS19_O, get_standard
+from isotools.standards import (
+    IAEA603_O,
+    IAEA_CH6,
+    LSVEC_C,
+    NBS18_O,
+    NBS19_O,
+    USGS64_C,
+    USGS64_N,
+    USGS65_C,
+    USGS65_N,
+    USGS66_C,
+    USGS66_N,
+    get_standard,
+)
 
 
 def test_scale_compatibility_carbonate_vs_water_d18o() -> None:
@@ -451,3 +467,97 @@ def test_shared_peak_area_and_amplitude_column_mapping(tmp_path: Path) -> None:
     assert batch.blank_correction_applied
     batch.apply_linearity_correction(substance_name="USGS40")
     assert batch.linearity_correction_applied
+
+
+def test_usgs64_66_glycine_standards_resolution() -> None:
+    """USGS64, USGS65, USGS66 glycine RMs resolve cleanly for d13c and d15n."""
+    assert get_standard("USGS64", target_column="d13c", scale="VPDB") is USGS64_C
+    assert get_standard("USGS65", target_column="d13c", scale="VPDB-LSVEC") is USGS65_C
+    assert get_standard("USGS66", target_column="d13c", scale="VPDB") is USGS66_C
+    assert get_standard("USGS64", target_column="d15n", scale="AIR-N2") is USGS64_N
+    assert get_standard("USGS65", target_column="d15n", scale="AIR-N2") is USGS65_N
+    assert get_standard("USGS66", target_column="d15n", scale="AIR-N2") is USGS66_N
+
+
+def test_tab3_rm_editor_new_alias_and_override() -> None:
+    """
+    Tests Tab 3 RM editor helpers for:
+      1. Defining a brand-new in-house RM ('QC'),
+      2. Mapping an unknown alias ('CH6_local' -> 'IAEA-CH-6'), and
+      3. Overriding a recognized built-in RM ('USGS40_C') while preserving sequence aliases.
+    """
+    compat_c = list_compatible_standard_names("d13c", scale="VPDB")
+    assert "USGS40_C" in compat_c and "IAEA-CH-6" in compat_c
+    assert "LSVEC" not in compat_c
+
+    orig_df, missing = build_selected_rm_editor_df(
+        ["USGS40_C", "USGS41a_C", "QC", "CH6_local"],
+        target_column="d13c",
+        scale="VPDB",
+    )
+    assert set(missing) == {"QC", "CH6_local"}
+    assert orig_df.loc[orig_df["name"] == "USGS40_C", "status"].iloc[0] == "Built-in (USGS40_C)"
+    assert orig_df.loc[orig_df["name"] == "QC", "status"].iloc[0] == "Missing"
+
+    edited = orig_df.copy()
+    # 1. Fill in brand-new QC RM
+    edited.loc[edited["name"] == "QC", "d_true"] = -28.82
+    edited.loc[edited["name"] == "QC", "u_true"] = 0.05
+    # 2. Alias CH6_local -> IAEA-CH-6
+    edited.loc[edited["name"] == "CH6_local", "alias_of"] = "IAEA-CH-6"
+    # 3. Override recognized USGS40_C
+    edited.loc[edited["name"] == "USGS40_C", "d_true"] = -26.42
+    edited.loc[edited["name"] == "USGS40_C", "u_true"] = 0.05
+
+    custom_df = apply_rm_editor_edits(
+        edited_df=edited,
+        original_df=orig_df,
+        existing_custom_df=pd.DataFrame(),
+        target_column="d13c",
+        default_scale="VPDB",
+    )
+    assert set(custom_df["name"]) == {"QC", "CH6_local", "USGS40_C"}
+
+    custom_rms = [
+        ReferenceMaterial(
+            name=str(r["name"]),
+            d_true=float(r["d_true"]),
+            u_true=float(r["u_true"]),
+            aliases=[a.strip() for a in str(r["aliases"]).split(",") if a.strip()],
+            target_column="d13c",
+            scale=str(r["scale"]) or "VPDB",
+            category="working",
+        )
+        for _, r in custom_df.iterrows()
+    ]
+
+    # Verify editor now reports 0 missing and Custom / Edited status for overridden entries
+    rebuilt_df, missing_after = build_selected_rm_editor_df(
+        ["USGS40_C", "USGS41a_C", "QC", "CH6_local"],
+        target_column="d13c",
+        scale="VPDB",
+        custom_standards=custom_rms,
+    )
+    assert missing_after == []
+    assert rebuilt_df.loc[rebuilt_df["name"] == "USGS40_C", "status"].iloc[0] == "Custom / Edited"
+    assert float(rebuilt_df.loc[rebuilt_df["name"] == "CH6_local", "d_true"].iloc[0]) == pytest.approx(IAEA_CH6.d_true)
+
+    # End-to-end Batch with raw names 'USGS40', 'USGS41a', 'QC', 'CH6_local'
+    seq = pd.DataFrame(
+        {
+            "row": [1, 2, 3, 4],
+            "sample_name": ["USGS40", "USGS41a", "QC", "CH6_local"],
+            "d13c": [-26.42, 36.55, -28.80, -10.44],
+        }
+    )
+    cfg = build_config_from_ingestion(CARBON_13C, IngestionSpec(peak_filter_mode="none"))
+    batch = Batch.from_dataframe(seq, config=cfg, custom_standards=custom_rms)
+    batch.set_anchors(["USGS40_C", "USGS41a_C"])
+    batch.set_controls(["QC", "CH6_local"])
+    batch.process(TwoPointLinear())
+
+    assert batch.anchors["USGS40_C"].d_true == pytest.approx(-26.42)
+    assert batch.controls["CH6_local"].d_true == pytest.approx(IAEA_CH6.d_true)
+    qaqc = batch.get_qaqc()
+    assert "QC" in qaqc.index and "CH6_local" in qaqc.index
+    assert float(qaqc.loc["QC", "True_Value"]) == pytest.approx(-28.82)

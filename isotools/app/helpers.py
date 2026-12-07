@@ -6,7 +6,7 @@ Provides in-memory I/O, contextual analyst action cues, Plotly diagnostics, and 
 import io
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional, Tuple, Union
+from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
@@ -20,7 +20,7 @@ from ..pipeline.blank import BlankStage
 from ..pipeline.memory import MemoryStage
 from ..profiles.profile import LabProfile
 from ..profiles.recipe import RunRecipe
-from ..standards import get_standard
+from ..standards import DEFAULT_STANDARDS, get_standard, scales_compatible
 
 SYSTEM_LABELS: Dict[str, str] = {
     "d15n": "Nitrogen (δ15N)",
@@ -865,3 +865,267 @@ def export_html_bytes(batch: Batch, offline: bool = True, lab_name: Optional[str
         out_path = Path(tmpdir) / "report.html"
         batch.save_html_report(str(out_path), offline=offline, lab_name=lab_name)
         return out_path.read_bytes()
+
+
+def list_compatible_standard_names(
+    target_column: str,
+    scale: Optional[str] = None,
+    custom_standards: Optional[List[ReferenceMaterial]] = None,
+) -> List[str]:
+    """Returns sorted canonical names of RMs compatible with `target_column` and `scale`."""
+    names: List[str] = []
+    seen: set[str] = set()
+    for std in list(custom_standards or []) + list(DEFAULT_STANDARDS):
+        if (not std.target_column or std.target_column == target_column) and scales_compatible(std.scale, scale):
+            if std.name not in seen:
+                seen.add(std.name)
+                names.append(std.name)
+    return sorted(names)
+
+
+def _find_custom_rm(
+    name: str,
+    target_column: str,
+    scale: Optional[str],
+    custom_standards: Optional[List[ReferenceMaterial]],
+) -> Optional[ReferenceMaterial]:
+    for std in custom_standards or []:
+        if std.matches(name) and (not std.target_column or std.target_column == target_column):
+            if scales_compatible(std.scale, scale):
+                return std
+    return None
+
+
+def build_selected_rm_editor_df(
+    selected_names: Sequence[str],
+    target_column: str,
+    scale: Optional[str] = None,
+    custom_standards: Optional[List[ReferenceMaterial]] = None,
+) -> Tuple[pd.DataFrame, List[str]]:
+    """
+    Builds an editable Reference Material summary table for all selected Anchors, Controls,
+    and Drift Monitors, reporting resolved values and identifying any unrecognized names.
+    """
+    cols = ["name", "status", "alias_of", "d_true", "u_true", "scale", "mass_fraction", "u_mass_fraction"]
+    unique_names = list(dict.fromkeys(str(n).strip() for n in selected_names if str(n).strip()))
+    if not unique_names:
+        return pd.DataFrame(columns=cols), []
+
+    rows: List[Dict[str, Any]] = []
+    missing_names: List[str] = []
+    for name in unique_names:
+        custom_hit = _find_custom_rm(name, target_column=target_column, scale=scale, custom_standards=custom_standards)
+        builtin_hit = (
+            get_standard(
+                name,
+                target_column=target_column,
+                custom_standards=None,
+                include_deprecated=False,
+                scale=scale,
+            )
+            if custom_hit is None
+            else None
+        )
+        std = custom_hit or builtin_hit
+        if std is not None:
+            status = "Custom / Edited" if custom_hit is not None else f"Built-in ({std.name})"
+            rows.append(
+                {
+                    "name": name,
+                    "status": status,
+                    "alias_of": "",
+                    "d_true": float(std.d_true),
+                    "u_true": float(std.u_true),
+                    "scale": std.scale or (scale or ""),
+                    "mass_fraction": float(std.mass_fraction) if std.mass_fraction is not None else np.nan,
+                    "u_mass_fraction": float(std.u_mass_fraction),
+                }
+            )
+        else:
+            missing_names.append(name)
+            rows.append(
+                {
+                    "name": name,
+                    "status": "Missing",
+                    "alias_of": "",
+                    "d_true": np.nan,
+                    "u_true": np.nan,
+                    "scale": scale or "",
+                    "mass_fraction": np.nan,
+                    "u_mass_fraction": 0.0,
+                }
+            )
+
+    return pd.DataFrame(rows, columns=cols), missing_names
+
+
+def _floats_equal(a: Any, b: Any) -> bool:
+    a_na = a is None or pd.isna(a)
+    b_na = b is None or pd.isna(b)
+    if a_na and b_na:
+        return True
+    if a_na or b_na:
+        return False
+    return abs(float(a) - float(b)) <= 1e-12
+
+
+def apply_rm_editor_edits(
+    edited_df: pd.DataFrame,
+    original_df: pd.DataFrame,
+    existing_custom_df: pd.DataFrame,
+    target_column: str,
+    default_scale: str = "",
+    custom_standards: Optional[List[ReferenceMaterial]] = None,
+) -> pd.DataFrame:
+    """
+    Persists newly defined, alias-mapped, or overridden Reference Materials from Tab 3
+    into the session `custom_standards_df` store while preserving matching aliases.
+    """
+    std_cols = ["name", "d_true", "u_true", "scale", "aliases", "mass_fraction", "u_mass_fraction"]
+    out_df = (
+        existing_custom_df.copy()
+        if existing_custom_df is not None and not existing_custom_df.empty
+        else pd.DataFrame(columns=std_cols)
+    )
+    for c in std_cols:
+        if c not in out_df.columns:
+            out_df[c] = np.nan if c in ("d_true", "u_true", "mass_fraction", "u_mass_fraction") else ""
+    out_df = out_df[std_cols].copy()
+
+    orig_by_name: Dict[str, pd.Series] = {}
+    if original_df is not None and not original_df.empty:
+        for _, r in original_df.iterrows():
+            orig_by_name[str(r.get("name", "")).strip().lower()] = r
+
+    def _merge_aliases(name: str, extra_aliases: Sequence[str], existing_row_aliases: str) -> str:
+        merged: List[str] = []
+        seen: set[str] = {name.strip().lower()}
+        raw_pieces: List[str] = []
+        if existing_row_aliases.strip():
+            raw_pieces.extend(p.strip() for p in existing_row_aliases.split(",") if p.strip())
+        raw_pieces.extend(a.strip() for a in extra_aliases if str(a).strip())
+        for piece in raw_pieces:
+            if piece.lower() not in seen:
+                seen.add(piece.lower())
+                merged.append(piece)
+        return ", ".join(merged)
+
+    def _upsert(record: Dict[str, Any]) -> None:
+        key = str(record["name"]).strip().lower()
+        existing_idx = [idx for idx, r in out_df.iterrows() if str(r.get("name", "")).strip().lower() == key]
+        if existing_idx:
+            target_idx = existing_idx[0]
+            for col_k, col_v in record.items():
+                out_df.at[target_idx, col_k] = col_v
+        else:
+            out_df.loc[len(out_df)] = record
+
+    for _, row in edited_df.iterrows():
+        name = str(row.get("name", "")).strip()
+        if not name:
+            continue
+        orig = orig_by_name.get(name.lower())
+        existing_rows = out_df[out_df["name"].astype(str).str.strip().str.lower() == name.lower()]
+        existing_aliases = (
+            str(existing_rows.iloc[0]["aliases"])
+            if not existing_rows.empty and pd.notna(existing_rows.iloc[0]["aliases"])
+            else ""
+        )
+
+        alias_of_raw = row.get("alias_of")
+        alias_of = str(alias_of_raw).strip() if pd.notna(alias_of_raw) else ""
+
+        row_d = row.get("d_true")
+        row_u = row.get("u_true")
+        row_scale = (
+            str(row.get("scale")).strip()
+            if pd.notna(row.get("scale")) and str(row.get("scale")).strip()
+            else default_scale
+        )
+        row_mf = row.get("mass_fraction")
+        row_umf = row.get("u_mass_fraction")
+
+        if alias_of:
+            base_std = get_standard(
+                alias_of,
+                target_column=target_column,
+                custom_standards=custom_standards,
+                include_deprecated=False,
+                scale=default_scale or None,
+            )
+            if base_std is not None:
+                d_val = (
+                    float(row_d)
+                    if pd.notna(row_d) and orig is not None and not _floats_equal(row_d, orig.get("d_true"))
+                    else float(base_std.d_true)
+                )
+                u_val = (
+                    max(0.0, float(row_u))
+                    if pd.notna(row_u) and orig is not None and not _floats_equal(row_u, orig.get("u_true"))
+                    else float(base_std.u_true)
+                )
+                mf_val = (
+                    float(row_mf)
+                    if pd.notna(row_mf) and orig is not None and not _floats_equal(row_mf, orig.get("mass_fraction"))
+                    else (float(base_std.mass_fraction) if base_std.mass_fraction is not None else np.nan)
+                )
+                umf_val = (
+                    max(0.0, float(row_umf))
+                    if pd.notna(row_umf)
+                    and orig is not None
+                    and not _floats_equal(row_umf, orig.get("u_mass_fraction"))
+                    else float(base_std.u_mass_fraction)
+                )
+                aliases_str = _merge_aliases(name, [base_std.name, *base_std.aliases], existing_aliases)
+                _upsert(
+                    {
+                        "name": name,
+                        "d_true": d_val,
+                        "u_true": u_val,
+                        "scale": base_std.scale or row_scale,
+                        "aliases": aliases_str,
+                        "mass_fraction": mf_val,
+                        "u_mass_fraction": umf_val,
+                    }
+                )
+                continue
+
+        if pd.isna(row_d) or pd.isna(row_u):
+            continue
+
+        orig_status = str(orig.get("status", "")) if orig is not None else "Missing"
+        orig_scale = str(orig.get("scale", "")) if orig is not None and pd.notna(orig.get("scale")) else ""
+        changed = (
+            orig is None
+            or orig_status == "Missing"
+            or not _floats_equal(row_d, orig.get("d_true"))
+            or not _floats_equal(row_u, orig.get("u_true"))
+            or row_scale != orig_scale
+            or not _floats_equal(row_mf, orig.get("mass_fraction"))
+            or not _floats_equal(row_umf, orig.get("u_mass_fraction"))
+        )
+        if not changed:
+            continue
+
+        builtin = get_standard(
+            name,
+            target_column=target_column,
+            custom_standards=None,
+            include_deprecated=False,
+            scale=default_scale or None,
+        )
+        extra_aliases: List[str] = [builtin.name, *builtin.aliases] if builtin is not None else []
+        aliases_str = _merge_aliases(name, extra_aliases, existing_aliases)
+        _upsert(
+            {
+                "name": name,
+                "d_true": float(row_d),
+                "u_true": max(0.0, float(row_u)),
+                "scale": row_scale,
+                "aliases": aliases_str,
+                "mass_fraction": float(row_mf) if pd.notna(row_mf) else np.nan,
+                "u_mass_fraction": max(0.0, float(row_umf)) if pd.notna(row_umf) else 0.0,
+            }
+        )
+
+    return out_df

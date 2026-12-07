@@ -12,11 +12,13 @@ import streamlit as st
 
 from isotools.app.helpers import (
     SYSTEM_LABELS,
+    apply_rm_editor_edits,
     build_amplitude_triage_figure,
     build_calibration_figure,
     build_demo_sequence_bytes,
     build_drift_figure,
     build_linearity_figure,
+    build_selected_rm_editor_df,
     build_uncertainty_budget_figure,
     detect_known_standards,
     evaluate_blank_cue,
@@ -25,6 +27,7 @@ from isotools.app.helpers import (
     evaluate_memory_cue,
     export_excel_bytes,
     export_html_bytes,
+    list_compatible_standard_names,
     list_excel_sheets,
     load_batch_from_bytes,
 )
@@ -1010,6 +1013,72 @@ with tab_cal:
     sel_drift_mons = c_s3.multiselect("Drift Monitors", options=standard_options, default=default_drf_mons)
     st.session_state["drift_monitors"] = sel_drift_mons
 
+    selected_rms = list(dict.fromkeys(sel_anchors + sel_controls + sel_drift_mons))
+    missing_rms: List[str] = []
+    if selected_rms:
+        rm_scale = batch.config.scale.strip() if batch.config.scale else None
+        rm_editor_df, missing_rms = build_selected_rm_editor_df(
+            selected_rms,
+            target_column=batch.config.target_column,
+            scale=rm_scale,
+            custom_standards=batch.custom_standards,
+        )
+        compat_names = [""] + list_compatible_standard_names(
+            target_column=batch.config.target_column,
+            scale=rm_scale,
+            custom_standards=batch.custom_standards,
+        )
+        rm_title = (
+            f"Reference Material Values ({len(missing_rms)} unrecognized — fill below)"
+            if missing_rms
+            else "Reference Material Values (inspect or override certified δ / u)"
+        )
+        with st.expander(rm_title, expanded=bool(missing_rms)):
+            if missing_rms:
+                st.warning(
+                    f"Unrecognized material(s): {', '.join(missing_rms)}. "
+                    "Fill in `d_true` and `u_true` (1σ), or map `alias_of` to an existing RM, then click **Apply Reference Material Values**."
+                )
+            else:
+                st.caption(
+                    "Inspect active Reference Material values or override any certified δ / 1σ uncertainty for this batch "
+                    "(edits also sync to LabProfile export in Tab 0)."
+                )
+            edited_rm_df = st.data_editor(
+                rm_editor_df,
+                use_container_width=True,
+                hide_index=True,
+                disabled=["name", "status"],
+                column_config={
+                    "name": st.column_config.TextColumn("Material"),
+                    "status": st.column_config.TextColumn("Source"),
+                    "alias_of": st.column_config.SelectboxColumn(
+                        "Alias of existing RM",
+                        options=compat_names,
+                        help="Optional: copy certified values and aliases from a known standard.",
+                    ),
+                    "d_true": st.column_config.NumberColumn("d_true (‰)", format="%.4f"),
+                    "u_true": st.column_config.NumberColumn("u_true (1σ, ‰)", min_value=0.0, format="%.4f"),
+                    "scale": st.column_config.TextColumn("Scale"),
+                    "mass_fraction": st.column_config.NumberColumn("%Element", min_value=0.0, format="%.3f"),
+                    "u_mass_fraction": st.column_config.NumberColumn("u(%Element) (1σ)", min_value=0.0, format="%.3f"),
+                },
+                key="tab3_rm_editor",
+            )
+            if st.button(
+                "Apply Reference Material Values",
+                type="primary" if missing_rms else "secondary",
+            ):
+                st.session_state["custom_standards_df"] = apply_rm_editor_edits(
+                    edited_df=edited_rm_df,
+                    original_df=rm_editor_df,
+                    existing_custom_df=st.session_state["custom_standards_df"],
+                    target_column=batch.config.target_column,
+                    default_scale=rm_scale or "",
+                    custom_standards=batch.custom_standards,
+                )
+                st.rerun()
+
     c_opt1, c_opt2, c_opt3 = st.columns(3)
     strat_names = list(STRATEGY_REGISTRY.keys())
     sel_strat = c_opt1.selectbox(
@@ -1090,13 +1159,19 @@ with tab_cal:
     )
 
     processed_ok = False
-    try:
-        recipe.apply_to_batch(batch, process=True)
-        if meta_df is not None:
-            batch.join_metadata(meta_df)
-        processed_ok = batch.summary is not None
-    except Exception as exc:
-        st.error(f"Calibration failed: {exc}")
+    if missing_rms:
+        st.info(
+            f"Complete the unrecognized Reference Material(s) ({', '.join(missing_rms)}) above and click "
+            "**Apply Reference Material Values** to run calibration and QA/QC."
+        )
+    else:
+        try:
+            recipe.apply_to_batch(batch, process=True)
+            if meta_df is not None:
+                batch.join_metadata(meta_df)
+            processed_ok = batch.summary is not None
+        except Exception as exc:
+            st.error(f"Calibration failed: {exc}")
 
     if processed_ok and batch.strategy is not None:
         st.plotly_chart(build_calibration_figure(batch), use_container_width=True)
