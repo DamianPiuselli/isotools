@@ -1,234 +1,248 @@
 ---
 name: isotools-data-processing
 description: >-
-  Use this skill whenever processing, normalizing, or performing QA/QC diagnostics on
-  Continuous-Flow Stable Isotope Ratio Mass Spectrometry (CF-IRMS) data files (Isodat Excel .xls/.xlsx).
-  Provides the standard 7-step operating procedure for loading raw sequences, evaluating memory, blank,
-  linearity, and drift corrections, calibrating isotope scales (SinglePointOffset, TwoPointLinear, MultiPointLinear),
-  triaging outliers, joining metadata, and exporting ISO 17025 Excel and interactive HTML reports.
+  Use this skill whenever processing, normalizing, or auditing Continuous-Flow Stable Isotope
+  Ratio Mass Spectrometry (CF-IRMS) data files (.xls, .xlsx, .csv, .tsv, pandas.DataFrame) with
+  isotools. Covers TOML LabProfile loading, all five isotope systems (d15N, d13C, d2H, d18O, d34S),
+  diagnostic triage, composable pre-calibration stages (memory carryover, direct/indirect blank,
+  linearity, linear/bracketing/quadratic drift), scale normalization (SinglePointOffset, TwoPointLinear,
+  MultiPointLinear, WeightedLinear, YorkLinear), Kragten + Monte Carlo + Welch-Satterthwaite
+  expanded uncertainty, homogeneity ANOVA, classical outlier tests, longitudinal QC (Shewhart,
+  Westgard, CUSUM, Nordtest), PT scoring (z, z', zeta, En), and ISO/IEC 17025 Excel & HTML reporting.
 ---
 
 # `isotools` CF-IRMS Data Processing Skill
 
-This skill guides AI agents through processing raw mass spectrometry sequences with **isotools** according to the *Principle of Identical Treatment* (Werner & Brand, 2001) and ISO/IEC 17025 metrology standards.
+This skill guides AI agents through processing raw mass spectrometry sequences and conducting metrological QA/QC with **isotools**, following the *FIRMS Good Practice Guide (3rd Edition, 2025)*, the *Principle of Identical Treatment* (Werner & Brand, 2001), and ISO/IEC 17025 / ISO 13528 conventions.
 
 ```mermaid
 flowchart TD
-    A["1. Inspect Raw Data & Choose SystemConfig"] --> B["2. Instantiate Batch & Inspect Initial Alerts"]
-    B --> C["3. Register Anchors, Controls & Drift Monitors"]
-    C --> D["4. Evaluate & Apply Pre-Calibration Corrections"]
-    D --> E["5. Calibrate via batch.process()"]
-    E --> F["6. Audit QA/QC En_Scores, Extrapolations & Uncertainty Budget"]
-    F --> G["7. Export Excel, HTML & Shewhart QC Reports"]
+    A["1. Inspect Input, LabProfile & SystemConfig"] --> B["2. Load Batch & Triage Initial Alerts"]
+    B --> C["3. Register Anchors, Controls & Monitors"]
+    C --> D["4. Pre-Calibration Stages<br/>(Memory -> Blank -> Linearity -> Drift)"]
+    D --> E["5. Scale Normalization + Elemental %"]
+    E --> F["6. Metrology & PIT Audit<br/>(Kragten, Expanded U, MC, ANOVA, PT)"]
+    F --> G["7. Export Excel, HTML & QC Dashboards"]
 ```
+
+For worked examples covering all five pipelines, inspect [`examples/README.md`](../../../examples/README.md) and [`docs/firms_compliance_matrix.md`](../../../docs/firms_compliance_matrix.md).
+
+---
+
+## Agent Decision Tables
+
+### 1. System Configuration & Peak Number Defaults
+
+| System Constant | Isotope / Scale | Element | Default `sample_peak_nr` | Expected Beam / Delta Columns |
+| :--- | :--- | :--- | :--- | :--- |
+| `NITROGEN` | $\delta^{15}\text{N}$ vs. `AIR-N2` | `N` | `2` | `Ampl 28` / `Area 28` / `d 15N/14N` (or `d15n`) |
+| `CARBON_13C` | $\delta^{13}\text{C}$ vs. `VPDB` | `C` | `3` | `Ampl 44` / `Area 44` / `d 13C/12C` (or `d13c`) |
+| `WATER_H` | $\delta^{2}\text{H}$ vs. `VSMOW-SLAP` | `H` | `3` | `Ampl 2` / `Area 2` / `d 2H/1H` or `d 3H2/2H2` (or `d2h`) |
+| `WATER_O` | $\delta^{18}\text{O}$ vs. `VSMOW-SLAP` | `O` | `4` | `Ampl 28` / `Area 28` / `d 18O/16O` (or `d18o`) |
+| `SULFUR_34S` | $\delta^{34}\text{S}$ vs. `VCDT` | `S` | `2` | `Ampl 64` / `Area 64` / `d 34S/32S` (or `d34s`) |
+
+Override `method_precision`, `sample_peak_nr`, `blank_identifier`, `absolute_range`, or `amplitude_column` per laboratory via an external TOML `LabProfile`.
+
+### 2. Choosing Pre-Calibration Stages
+
+| Condition | Recommended Method | Notes |
+| :--- | :--- | :--- |
+| Liquid water carryover (`2H`, `18O`) or switching $\text{Ag}_2\text{S}$ sulfurs (`34S`) | `exclude_first_injections(k)` and/or `apply_memory_correction()` | Physical injection index $j$ is computed prior to exclusions. Auto-estimation requires step $\ge \max(5.0, 15 \cdot \sigma_{\text{method}})$. |
+| Dedicated empty capsules/blanks present | `apply_blank_correction("Tin_Blank")` | Isolates blank rows automatically; omits argument only when `[lab].default_blank_identifier` or `[systems.<col>].blank_identifier` is set in `LabProfile`. |
+| No reliable empty-capsule blank (varying-mass standards present) | `apply_indirect_blank_correction(["USGS40", "USGS41a"])` | Requires $\ge 4$ valid standard replicates, $\ge 2$ distinct certified `d_true` values, and varied peak areas (Ohlsson & Wallmark, 1999). |
+| Significant delta vs. peak-area trend ($p \lt 0.05$) | `apply_linearity_correction(substance_name=...)` or explicit `slope=` | Check first with `check_linearity(...)`. |
+| Smooth linear drift ($p \lt 0.05$) | `apply_drift_correction(monitor, method="linear")` | Check first with `check_drift()`. |
+| Stepwise/non-monotonic drift between monitor blocks | `apply_drift_correction(monitor, method="bracketing")` | Piecewise linear interpolation across $\ge 2$ monitor blocks. |
+| Parabolic / curved thermal drift ($\ge 4$ replicates, $\ge 3$ rows) | `apply_drift_correction(monitor, method="quadratic")` | Centered polynomial drift $c_1 \Delta r + c_2 \Delta r^2$. |
+
+### 3. Choosing Calibration Strategy
+
+| Calibration Strategy | Anchor Count ($K$) | Regression / Uncertainty Handling |
+| :--- | :--- | :--- |
+| `SinglePointOffset()` | $K = 1$ | Assumes unit slope $m = 1$; propagates anchor SEM + $u_{\text{true}}$. |
+| `TwoPointLinear()` | $K = 2$ | Exact two-point bracketing; propagates both anchors via Kragten. |
+| `MultiPointLinear()` | $K \ge 3$ | Ordinary Least Squares + Kragten propagation + $\chi^2$ lack-of-fit check in `batch.alerts`. |
+| `WeightedLinear()` | $K \ge 3$ | Inverse-variance ($1/u_r^2$) WLS + Kragten propagation + $\chi^2$ lack-of-fit check. |
+| `YorkLinear()` | $K \ge 2$ | York (2004) errors-in-variables jointly weighting anchor SEM ($u_r$) and certified $u_{\text{true}}$. |
 
 ---
 
 ## Step-by-Step Standard Operating Procedure
 
-### Step 1: Inspect Raw File & Select `SystemConfig`
-Before loading the data into Python, examine the raw Excel file (`.xls` or `.xlsx`) to determine sheet names, column headers, and isotope system:
+### Step 1: Load Sequence (`Batch`), Profile & Ingestion Reader
 
-- **Nitrogen ($\delta^{15}\text{N}$):** `from isotools import NITROGEN`. Expects `Ampl 28` / `Area 28` and `d 15N/14N`.
-- **Water Hydrogen ($\delta^{2}\text{H}$):** `from isotools import WATER_H`. Expects `Ampl 2` / `Area 2` and `d 2H/1H`.
-- **Water Oxygen ($\delta^{18}\text{O}$):** `from isotools import WATER_O`. Expects `Ampl 28` / `Area 28` and `d 18O/16O`.
-- **Carbon ($\delta^{13}\text{C}$):** `from isotools import CARBON_13C`. Expects `Ampl 44` / `Area 44` and `d 13C/12C`.
-- **Sulfur ($\delta^{34}\text{S}$):** `from isotools import SULFUR_34S`. Expects `Ampl 64` / `Area 64` and `d 34S/32S` (vs. VCDT).
-
-If a laboratory uses a TOML profile, custom `.csv`/`.tsv`, or an in-memory `DataFrame`:
+`Batch` auto-selects `IsodatReader` (`.xls`/`.xlsx`), `CsvReader` (`.csv`/`.tsv`/`.txt`), or `DataFrameReader` (`Batch.from_dataframe()`):
 
 ```python
-from isotools import WATER_O, Batch, LabProfile
+from isotools import CARBON_13C, SULFUR_34S, WATER_O, Batch, CsvReader, LabProfile
 
 profile = LabProfile.from_toml("examples/profiles/lih_profile.toml")
-batch = Batch("my_sequence.xlsx", config=WATER_O, sheet_name="18O.wke", profile=profile)
-# Or CSV / DataFrame ingestion:
-# batch = Batch("my_sequence.csv", config=NITROGEN, profile=profile)
-# batch = Batch.from_dataframe(df, config=SULFUR_34S, profile=profile)
+
+# Isodat Excel with external LabProfile
+batch_o = Batch("water_run.xlsx", config=WATER_O, sheet_name="18O.wke", profile=profile)
+
+# CSV/TSV sequence (vendor headers OR canonical columns like sample_name, d13c, area_44)
+batch_c = Batch("solid_ea.csv", config=CARBON_13C)
+
+# Custom delimiter or in-memory pandas.DataFrame
+batch_tsv = Batch("run.tsv", config=SULFUR_34S, reader=CsvReader(SULFUR_34S, sep="\t"))
+batch_df = Batch.from_dataframe(my_dataframe, config=CARBON_13C, profile=profile)
 ```
 
----
+### Step 2: Inspect Initial Diagnostic Alerts & Exclude Bad Rows
 
-### Step 2: Diagnostic Triage & Row Exclusions
-`Batch` automatically validates headers and runs initial diagnostic checks upon loading:
+Never discard rows silently; inspect `batch.alerts` and record physical reasons before calling pre-calibration fits:
 
 ```python
-# Inspect all automated diagnostic flags
-print(batch.alerts)
+print(batch_o.alerts)
+
+# Exclude confirmed failed injections (missing peak, signal drop, double drop, flyer)
+batch_o.exclude_rows([16])
+
+# Optional: exclude the first k physical injections per contiguous block in water runs
+# batch_o.exclude_first_injections(2)
 ```
 
-#### Diagnostic Evaluation Rules:
-1. **Missing Sample Peaks:** Rows missing from the expected sequence indicate an autosampler drop failure.
-2. **Double Drops / Abnormal Response:** In weighed runs, response factor $\gt 1.5\times$ run median indicates a double drop or weighing error. In unweighed runs (liquid water), peak area $\lt 0.5\times$ or $\gt 1.5\times$ run median indicates injection anomalies.
-3. **Severe Signal Amplitude Drops:** Amplitudes < 50% of run median frequently indicate partial blockages or leaks.
-4. **Replicate Flyers ($n \ge 3$):** Sample standard deviations $\gt 3 \times \sigma_{\text{method}}$ pinpoint specific flyer rows compared to the group median.
+### Step 3: Register Standards (Anchors, Controls, Drift Monitors)
 
-#### Applying Exclusions:
-Never exclude data silently. Document the specific row number and physical reason:
+Core `DEFAULT_STANDARDS` contains **certified international IAEA / USGS / NIST RMs only**. Load lab-specific working standards from a `LabProfile` or pass a `list` of `ReferenceMaterial` objects to `custom_standards`:
 
 ```python
-# Exclude specific corrupted rows
-batch.exclude_rows([16, 22])
+from isotools import ReferenceMaterial
 
-# For liquid water sequences, eliminate early carryover injections per vial
-batch.exclude_first_injections(2)
-```
-
----
-
-### Step 3: Register Standards (Anchors, Controls, Monitors)
-Standards must be registered using names or aliases found in `isotools.standards` (or custom `ReferenceMaterial` objects):
-
-```python
-# Anchors: Used to fit the calibration curve
-batch.set_anchors(["Mar_O", "Buenos Aires_O", "Mendoza_O", "Antartida_O"])
-
-# Controls: Used to check accuracy (trueness En score)
-batch.set_controls(["USGS45_O", "USGS47_O"])
-
-# Drift Monitors: Interspersed standard used to monitor instrumental drift
-batch.set_drift_monitors(["Buenos Aires_O"])
-```
-
-If using a custom laboratory standard:
-```python
-from isotools import ReferenceMaterial, register_standard
-
-lab_std = ReferenceMaterial(
-    name="Lab-Water-1",
+custom_rm = ReferenceMaterial(
+    name="Lab-Standard-A",
     d_true=-15.40,
-    u_true=0.15,
-    aliases=["lw1", "inhouse_1"],
+    u_true=0.12,
+    aliases=["LSA", "LabStdA"],
     target_column="d18o",
-)
-register_standard(lab_std)
-batch.set_anchors(["Lab-Water-1", "VSMOW2_O", "SLAP2_O"])
-
-# Or pass project-specific standards locally without mutating DEFAULT_STANDARDS:
-# batch = Batch("my_sequence.xlsx", config=WATER_O, custom_standards=[lab_std])
-```
-
----
-
-### Step 4: Evaluate & Apply Pre-Calibration Corrections
-The CF-IRMS canonical order of operations (**Memory $\rightarrow$ Blank $\rightarrow$ Linearity $\rightarrow$ Drift**) is automatically enforced by `isotools`.
-
-1. **Memory Carryover Correction (Gröning 2011):**
-   ```python
-   # Auto-estimate carryover coefficients or supply manual array
-   batch.apply_memory_correction(coefficients=None, max_injections=3)
-   ```
-2. **Blank Correction (Direct or Varying-Mass Indirect):**
-   ```python
-   # Direct empty capsules (uses LabProfile blank_identifier if omitted)
-   batch.apply_blank_correction(blank_identifier="Tin_Blank")
-   # Or indirect varying-mass blank (Ohlsson & Wallmark):
-   # batch.apply_indirect_blank_correction(["USGS40", "USGS41a"])
-   ```
-3. **Linearity Dependence (Area / Amplitude):**
-   ```python
-   lin_stats = batch.check_linearity(substance_name="USGS35")
-   print(lin_stats)
-   # Only apply if slope is statistically significant (e.g. p < 0.05) or known from characterization
-   if not lin_stats.empty and lin_stats.loc["USGS35", "p_value"] < 0.05:
-       batch.apply_linearity_correction(substance_name="USGS35")
-   ```
-4. **Temporal Instrumental Drift (Linear, Bracketing, or Quadratic):**
-   ```python
-   drift_stats = batch.check_drift()
-   print(drift_stats)
-   # Supports method="linear" | "bracketing" | "quadratic"
-   if not drift_stats.empty and drift_stats.loc["Buenos Aires_O", "p_value"] < 0.05:
-       batch.apply_drift_correction("Buenos Aires_O", method="linear")
-   ```
-
----
-
-### Step 5: Normalize Scales & Calibrate Elemental Composition
-Choose the appropriate calibration model:
-- `SinglePointOffset()`: 1 anchor ($K = 1$). Assumes unit slope $m = 1$.
-- `TwoPointLinear()`: 2 anchors ($K = 2$). Classic IAEA/IUPAC linear bracketing.
-- `MultiPointLinear()`: 3 or more anchors ($K \ge 3$). OLS with Kragten propagation and $\chi^2$ lack-of-fit diagnostics in `batch.alerts`.
-- `WeightedLinear()`: 3 or more anchors ($K \ge 3$) weighted by inverse anchor measurement variance ($1/u_r^2$).
-- `YorkLinear()`: Errors-in-variables regression (York 2004) jointly accounting for both $u_r$ and certified $u_{\text{true}}$.
-
-```python
-from isotools import MultiPointLinear
-
-# Execute calibration and uncertainty propagation
-batch.process(strategy=MultiPointLinear(), use_method_precision=False)
-
-# For solid EA-IRMS runs with sample weights (Amount)
-# batch.calibrate_elemental_composition()
-
-# Optional: Join field/sample metadata
-# batch.join_metadata(metadata_dataframe, on="sample_name")
-```
-
----
-
-### Step 6: Metrological Verification & Audit
-Always inspect the processed batch quality before exporting results:
-
-```python
-# 1. Trueness verification on Control standards (En <= 1.0)
-print(batch.qaqc)
-assert (batch.qaqc["En_Score"] <= 1.0).all(), "Quality control standard failed En <= 1.0!"
-
-# 2. Check for post-normalization Scale Extrapolation alerts
-extrap_alerts = batch.alerts[batch.alerts["reason"].str.contains("Scale Extrapolation")]
-if not extrap_alerts.empty:
-    print("Warning: Samples extrapolate beyond anchor calibration span:\n", extrap_alerts)
-
-# 3. Uncertainty budget decomposition & optional GUM-S1 Monte Carlo check
-print(batch.uncertainty_budget)
-# batch.report includes combined_uncertainty (1-sigma) + expanded_uncertainty (U = k * u_c)
-# from isotools import propagate_monte_carlo
-# mc_df = propagate_monte_carlo(batch, n_trials=10_000, seed=42)
-```
-
----
-
-### Step 7: Export Client & Audit Reports
-Export auditable Excel spreadsheets and interactive HTML dashboards:
-
-```python
-# Multi-sheet Excel export (Results, QAQC, Uncertainty_Budget, Alerts, Replicates, Parameters)
-# Full floating-point precision by default (round_decimals=None)
-batch.save_report("Analysis_Results.xlsx")
-
-# Standalone interactive Plotly HTML report
-# Use offline=True for air-gapped lab workstations without internet access
-batch.save_html_report("Analysis_Report.html", offline=True, lab_name=None, logo_path=None)
-
-# For dual-isotope runs (e.g. 2H and 18O or 13C and 15N)
-from isotools import generate_dual_isotope_html_report
-
-generate_dual_isotope_html_report(
-    batch_h,
-    batch_o,
-    "Dual_Isotope_Report.html",
-    title="Hydrology Dual Isotope Analysis",
-    offline=True,
+    category="working",
+    matrix="water",
+    scale="VSMOW-SLAP",
 )
 
-# For long-term lab QA/QC tracking (Shewhart, Westgard, CUSUM, Nordtest, & PT)
-from isotools import QualityControlLog, compute_top_down_uncertainty, evaluate_pt_table
+# Pass batch-local custom_standards as a list (does not mutate globals)
+# batch = Batch("run.xlsx", config=WATER_O, custom_standards=[custom_rm])
 
+batch_o.set_anchors(["Mar_O", "Buenos Aires_O", "Mendoza_O", "Antartida_O"])
+batch_o.set_controls(["USGS45_O"])
+batch_o.set_drift_monitors(["Buenos Aires_O"])
+```
+
+### Step 4: Evaluate & Apply Composable Pre-Calibration Stages
+
+Regardless of call order, `Batch` re-executes stages in canonical physical sequence (**Exclusions $\rightarrow$ Memory $\rightarrow$ Blank $\rightarrow$ Linearity $\rightarrow$ Drift**):
+
+```python
+# 1. Memory carryover (optional)
+# batch_o.apply_memory_correction(coefficients=None, max_injections=3)
+
+# 2. Direct blank (resolved from profile if configured) or Indirect varying-mass blank
+# batch_c.apply_blank_correction("Tin_Blank")
+# batch_c.apply_indirect_blank_correction(["USGS40", "USGS41a"])
+
+# 3. Linearity (only apply when statistically significant or externally characterized)
+lin_stats = batch_c.check_linearity(substance_name="IAEA-600")
+if not lin_stats.empty and lin_stats.loc["IAEA-600", "p_value"] < 0.05:
+    batch_c.apply_linearity_correction(substance_name="IAEA-600")
+
+# 4. Drift (check_drift() first; choose "linear", "bracketing", or "quadratic")
+drift_stats = batch_o.check_drift()
+if not drift_stats.empty and drift_stats.loc["Buenos Aires_O", "p_value"] < 0.05:
+    batch_o.apply_drift_correction("Buenos Aires_O", method="linear")
+```
+
+### Step 5: Scale Normalization, Elemental `%` & Metadata Join
+
+```python
+from isotools import YorkLinear
+
+batch_o.process(strategy=YorkLinear(), use_method_precision=False)
+
+# For weighed solid EA runs (CARBON_13C, NITROGEN, SULFUR_34S) with 'amount' column:
+# batch_c.calibrate_elemental_composition()
+
+# Join sample metadata without affecting calibration grouping:
+# batch_c.join_metadata(meta_df, on="sample_name")
+```
+
+### Step 6: Metrological Audit, Uncertainty Validation & Homogeneity/Outlier Checks
+
+1. **Inspect Trueness, Uncertainty Budget & Alerts (including PIT Matrix Advisories):**
+   ```python
+   # Unrounded full precision for downstream validation
+   rep_full = batch_o.get_report(round_decimals=None)
+   qaqc_full = batch_o.get_qaqc(round_decimals=None)
+   assert qaqc_full.empty or (qaqc_full["En_Score"] <= 1.0).all()
+
+   # Expanded uncertainty U = coverage_factor * combined_uncertainty (Welch-Satterthwaite)
+   print(rep_full[["corrected_d18o", "combined_uncertainty", "expanded_uncertainty", "coverage_factor", "eff_dof"]])
+   print(batch_o.uncertainty_budget)
+
+   # Check Scale Extrapolation, Lack-of-Fit chi2, and PIT matrix-mismatch advisories
+   print(batch_o.alerts)
+   ```
+2. **GUM-S1 Monte Carlo Validation (Recommended for Non-Linear Blanks):**
+   ```python
+   from isotools import propagate_monte_carlo
+
+   mc_df = propagate_monte_carlo(batch_o, n_trials=10_000, seed=42)
+   ```
+3. **Homogeneity ANOVA, Sampling Uncertainty & Classical Outlier Screening:**
+   ```python
+   from isotools import (
+       cochran_test,
+       combine_sampling_uncertainty,
+       dixon_q_test,
+       grubbs_test,
+       test_homogeneity_anova,
+   )
+
+   hom = test_homogeneity_anova(unit_matrix, sigma_pt=0.25, criterion="iso13528")
+   u_total = combine_sampling_uncertainty(rep_full["combined_uncertainty"], u_sampling=0.05, u_homogeneity=hom.u_bb)
+   outlier_g = grubbs_test(replicate_values)
+   ```
+
+### Step 7: Export ISO/IEC 17025 Workbooks, HTML Dashboards & Longitudinal QC
+
+```python
+from isotools import (
+    QualityControlLog,
+    compute_top_down_uncertainty,
+    evaluate_pt_table,
+    generate_dual_isotope_html_report,
+)
+
+# Optional PT scoring from QAQC table or explicit PT table
+pt_scores = evaluate_pt_table(batch_o.get_qaqc(round_decimals=None), sigma_pt=0.25)
+
+# Multi-sheet Excel export (Results, QAQC, Uncertainty_Budget, Alerts, Replicates, Parameters, + optional Homogeneity & PT_Scores)
+batch_o.save_report("Water_18O_Report.xlsx", homogeneity_result=hom, pt_scores=pt_scores)
+
+# Standalone air-gapped HTML dashboard (auto-uses LabProfile name & logo)
+batch_o.save_html_report("Water_18O_Report.html", offline=True)
+
+# Dual-isotope HTML (computes d-excess for 2H/18O or atomic C/N when weight_pct_C & weight_pct_N exist)
+generate_dual_isotope_html_report(batch_h, batch_o, "Dual_Water.html", offline=True, profile=profile)
+
+# Longitudinal QC: Shewhart, Westgard, tabular CUSUM, & Nordtest TR 537 top-down U
 qc_log = QualityControlLog("lab_qc_history.csv")
-qc_log.record_batch(batch)  # skips duplicate sequence/date/standard rows by default
-qc_log.save_shewhart_html("USGS35", "USGS35_Shewhart.html", offline=True)
-qc_log.save_cusum_html("USGS35", "USGS35_CUSUM.html", offline=True)
-westgard = qc_log.evaluate_westgard_rules("USGS35")
-nordtest_u = compute_top_down_uncertainty(qc_log, "USGS35")
-pt_scores = evaluate_pt_table(batch.get_qaqc(round_decimals=None), sigma_pt=0.25)
+qc_log.record_batch(batch_o)
+westgard_df = qc_log.evaluate_westgard_rules("USGS45_O", target_column="d18o")
+cusum_df = qc_log.compute_cusum("USGS45_O", target_column="d18o")
+qc_log.save_shewhart_html("USGS45_O", "Shewhart.html", offline=True)
+qc_log.save_cusum_html("USGS45_O", "CUSUM.html", offline=True)
+top_down_u = compute_top_down_uncertainty(qc_log, "USGS45_O", target_column="d18o")
 ```
 
 ---
 
-## Agent Guardrails & Best Practices
+## Common Agent Pitfalls & Guardrails
 
-1. **Non-Destructive Integrity:** Never mutate raw columns in `batch.data_view` or `batch.replicates`. All corrections must proceed through standard `Batch` methods (`apply_blank_correction`, `apply_drift_correction`, etc.).
-2. **Never Blindly Apply Corrections:** Always check `check_drift()` and `check_linearity()` before applying drift or linearity corrections. If $p \ge 0.05$ or $R^2 \approx 0$, applying a correction injects artificial noise rather than removing a physical trend.
-3. **Use Unrounded Data for Downstream Math:** When computing custom metrics or passing data to external scientific libraries, use `batch.get_report(round_decimals=None)` and `batch.get_qaqc(round_decimals=None)` to avoid cumulative rounding errors.
-4. **Mathematical Formatting in Summaries:** Place display math `$$` on dedicated lines with blank lines above and below, use `\text{...}` instead of `\mathrm{...}` for non-ASCII units (`\text{‰}`), avoid `\%`/`\,`/`}_` italic collisions inside inline math, avoid `-` or `/` touching `$`, and use `\lt`/`\gt` for inequalities.
+1. **`custom_standards` Must Be a `List[ReferenceMaterial]`:** Passing a `dict` instead of `[rm1, rm2]` raises `'str' object has no attribute 'matches'`. Always pass a list or `Sequence[ReferenceMaterial]`.
+2. **Match `sample_peak_nr` on Synthetic/Custom DataFrames:** When creating DataFrames with a `peak_nr` column, set `peak_nr` to the active `config.sample_peak_nr` (`2` for `NITROGEN`/`SULFUR_34S`, `3` for `CARBON_13C`/`WATER_H`, `4` for `WATER_O`) or omit `peak_nr` cleanly in `DataFrameReader`/`CsvReader`.
+3. **Always Use Unrounded Data Downstream:** Use `batch.get_report(round_decimals=None)` and `batch.get_qaqc(round_decimals=None)` before computing $d\text{-excess}$, `C/N`, PT scores, or Monte Carlo comparisons. To obtain the compact `v0.1.0` column list without `expanded_uncertainty`, pass `include_expanded=False`.
+4. **Never Blindly Correct Non-Significant Trends:** Inspect `check_drift()` and `check_linearity()` $p$-values and $R^2$ first; fitting noise degrades precision and inflates `uncertainty_budget`.
+5. **Non-Destructive Data Integrity:** Never edit `batch.replicates` raw columns directly; route all changes through `exclude_rows()`, `add_stage()`, or `Batch` correction methods.
+6. **Avoid `v0.x` Deprecated Shims in New Code:** Prefer explicit TOML `LabProfile` configs and `from isotools import IsodatReader` over `isotools.utils.readers` or implicit `'bco cap'` blank defaults.
+7. **KaTeX / GFM Math Hygiene in Agent Reports:** Place display `$$` blocks on dedicated lines with blank lines above and below, use `\text{...}` instead of `\mathrm{...}` for `\text{‰}`, use `\lt`/`\gt` inside math, and avoid `\bar{\delta}_` inline collisions (`\bar\delta_` instead).

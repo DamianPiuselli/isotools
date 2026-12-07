@@ -66,7 +66,7 @@ When working in a team or as an individual agent, tasks are typically split into
 ### v1.0 Architecture & Development Invariants
 When implementing any slice on the v1.0 roadmap (see [`.agents/skills/isotools-dev-workflow/SKILL.md`](.agents/skills/isotools-dev-workflow/SKILL.md)):
 *   **Spec-First Rule:** Write a concise specification in `docs/specs/` (using [`docs/specs/TEMPLATE.md`](docs/specs/TEMPLATE.md)) before implementing new FIRMS 3rd Edition math, uncertainty estimators, or schema changes.
-*   **Composable Pipeline Stages:** Once `isotools/pipeline/` is introduced (PR 2.1), new pre-calibration corrections must be implemented as `CorrectionStage` classes rather than adding math directly to `Batch` in `isotools/core.py`.
+*   **Composable Pipeline Stages:** Implement all new pre-calibration corrections as `CorrectionStage` classes under `isotools/pipeline/` rather than adding math directly to `Batch` in `isotools/core.py`.
 *   **International-Only Core Standards:** Core `DEFAULT_STANDARDS` may only contain certified international primary/secondary reference materials (IAEA, USGS, NIST, IUPAC) with $1\sigma$ uncertainties and citations. Lab-specific working standards, peak numbers, method precisions, blank identifiers, and branding belong in external TOML `LabProfile` configurations.
 *   **Backward Compatibility Policy:** Keep `v0.1.0` public imports, lab preset aliases, and defaults working with `DeprecationWarning` throughout `v0.x`; remove deprecated shims cleanly in `v1.0`.
 *   **Golden Regression Protection:** Keep `tests/golden/` passing (within `1e-12`) across all refactors unless an intentional, explicitly documented bug fix updates a snapshot.
