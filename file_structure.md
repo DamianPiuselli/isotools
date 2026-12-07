@@ -82,6 +82,8 @@ isotools/
 │   ├── __init__.py
 │   ├── app/                    # Interactive Streamlit / stlite WASM analyst workbench
 │   │   ├── __init__.py
+│   │   ├── assets/
+│   │   │   └── isologo_lih.png # Optimized LIH logo for sidebar header
 │   │   ├── cli.py              # `isotools-app` local launcher
 │   │   ├── helpers.py          # Pure-Python cues, Plotly figures, byte I/O, demos
 │   │   └── streamlit_app.py    # Guided 6-tab CF-IRMS workbench UI (incl. Method & Column Mapper)

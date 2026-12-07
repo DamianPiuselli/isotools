@@ -2,7 +2,9 @@
 Interactive CF-IRMS Analyst Workbench built on isotools + Streamlit (runs locally & in stlite WASM).
 """
 
+import base64
 import html
+import importlib.resources
 import io
 from dataclasses import replace
 from typing import Any, Dict, List, Optional, Union
@@ -52,6 +54,15 @@ st.set_page_config(
     page_icon="🧪",
     layout="wide",
 )
+
+
+def _load_sidebar_logo_b64() -> Optional[str]:
+    """Loads the packaged LIH sidebar logo PNG as Base64 for local & stlite WASM rendering."""
+    try:
+        raw_png = importlib.resources.files("isotools.app").joinpath("assets/isologo_lih.png").read_bytes()
+        return base64.b64encode(raw_png).decode("ascii")
+    except Exception:
+        return None
 
 
 def _render_context_bar(slot: Any, batch_obj: Any = None, profile_obj: Optional[LabProfile] = None) -> None:
@@ -310,8 +321,36 @@ st.caption(
     "Runs 100% locally on your machine or in your browser — raw data never leaves your device."
 )
 
-# --- Sidebar: Data Source, LabProfile, and Recipe Import ---
+# --- Sidebar: Logo, Data Source, LabProfile, and Recipe Import ---
 with st.sidebar:
+    logo_b64 = _load_sidebar_logo_b64()
+    if logo_b64:
+        st.markdown(
+            f"""
+            <div style="
+                background: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-radius: 12px;
+                padding: 0.7rem 0.75rem 0.55rem 0.75rem;
+                margin-bottom: 0.9rem;
+                text-align: center;
+                box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+            ">
+                <img src="data:image/png;base64,{logo_b64}"
+                     alt="LIH — Laboratorio de Isotopía Hidrológica"
+                     style="max-height: 112px; width: auto; display: block; margin: 0 auto;" />
+                <div style="
+                    margin-top: 0.45rem;
+                    font-size: 0.74rem;
+                    font-weight: 600;
+                    color: #334155;
+                    letter-spacing: 0.02em;
+                ">Laboratorio de Isotopía Hidrológica</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
     st.header("1. Data & Profiles")
 
     uploaded_data = st.file_uploader(

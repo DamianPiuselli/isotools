@@ -46,7 +46,7 @@ dev = [
 
 [tool.setuptools]
 packages = ["isotools", "isotools.app", "isotools.metrology", "isotools.pipeline", "isotools.profiles", "isotools.readers", "isotools.reporting", "isotools.strategies", "isotools.utils"]
-package-data = { "isotools.reporting" = ["templates/*.html"] }
+package-data = { "isotools.reporting" = ["templates/*.html"], "isotools.app" = ["assets/*.png"] }
 
 [tool.ruff]
 line-length = 120
