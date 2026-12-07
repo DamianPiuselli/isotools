@@ -19,7 +19,20 @@ def main() -> None:
         raise SystemExit(1) from None
 
     app_path = Path(__file__).with_name("streamlit_app.py")
-    cmd = [sys.executable, "-m", "streamlit", "run", str(app_path), *sys.argv[1:]]
+    user_args = list(sys.argv[1:])
+    default_theme_flags = {
+        "--theme.base": "light",
+        "--theme.primaryColor": "#0F766E",
+        "--theme.backgroundColor": "#F8FAFC",
+        "--theme.secondaryBackgroundColor": "#EEF2F6",
+        "--theme.textColor": "#0F172A",
+    }
+    theme_args: list[str] = []
+    for flag, val in default_theme_flags.items():
+        if not any(a == flag or a.startswith(f"{flag}=") for a in user_args):
+            theme_args.append(f"{flag}={val}")
+
+    cmd = [sys.executable, "-m", "streamlit", "run", str(app_path), *theme_args, *user_args]
     result = subprocess.run(cmd, check=False)
     raise SystemExit(result.returncode)
 

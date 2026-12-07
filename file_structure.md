@@ -11,6 +11,8 @@ isotools/
 │       ├── main.yml            # CI test runner (pytest across Python 3.10–3.13)
 │       ├── lint.yml            # CI lint & typecheck (ruff + mypy)
 │       └── pages.yml           # Build & deploy zero-install stlite WASM workbench
+├── .streamlit/
+│   └── config.toml             # Lab Bench Light workbench theme configuration
 ├── docs/                       # Conceptual, mathematical & spec documentation
 │   ├── specs/
 │   │   ├── PR_1_1_standards_and_lab_profiles.md

@@ -525,6 +525,40 @@ def evaluate_drift_cue(batch: Batch, monitor_name: Optional[str]) -> Dict[str, A
     }
 
 
+def _apply_workbench_plot_style(
+    fig: go.Figure,
+    title: str,
+    height: int = 380,
+    **extra: Any,
+) -> go.Figure:
+    """Applies consistent transparent, theme-aware styling to workbench Plotly figures."""
+    grid_color = "rgba(148, 163, 184, 0.28)"
+    fig.update_layout(
+        title=dict(text=title, font=dict(size=15, color="#0F172A")),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(
+            family='system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+            color="#0F172A",
+            size=12,
+        ),
+        margin=dict(l=54, r=24, t=58, b=46),
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="right",
+            x=1.0,
+            bgcolor="rgba(0,0,0,0)",
+        ),
+        height=height,
+        **extra,
+    )
+    fig.update_xaxes(showgrid=True, gridcolor=grid_color, zeroline=False)
+    fig.update_yaxes(showgrid=True, gridcolor=grid_color, zeroline=False)
+    return fig
+
+
 def build_amplitude_triage_figure(batch: Batch) -> go.Figure:
     """Builds an interactive Plotly signal-amplitude / area triage scatter plot."""
     df = batch.replicates.copy()
@@ -534,8 +568,7 @@ def build_amplitude_triage_figure(batch: Batch) -> go.Figure:
 
     fig = go.Figure()
     if df.empty or not signal_col or signal_col not in df.columns or "row" not in df.columns:
-        fig.update_layout(title="Signal Triage (no amplitude or area column found)", template="plotly_white")
-        return fig
+        return _apply_workbench_plot_style(fig, "Signal Triage (no amplitude or area column found)", height=320)
 
     valid = df[~df["excluded"]]
     excluded = df[df["excluded"]]
@@ -547,7 +580,7 @@ def build_amplitude_triage_figure(batch: Batch) -> go.Figure:
                 y=valid[signal_col].tolist(),
                 mode="markers",
                 name="Included",
-                marker=dict(size=9, color="#2563eb"),
+                marker=dict(size=9, color="#0F766E"),
                 text=valid["sample_name"].tolist(),
                 hovertemplate="<b>%{text}</b><br>Row: %{x}<br>Signal: %{y:.1f}<extra></extra>",
             )
@@ -559,7 +592,7 @@ def build_amplitude_triage_figure(batch: Batch) -> go.Figure:
                 y=excluded[signal_col].tolist(),
                 mode="markers",
                 name="Excluded",
-                marker=dict(size=10, color="#ef4444", symbol="x"),
+                marker=dict(size=10, color="#DC2626", symbol="x"),
                 text=excluded["sample_name"].tolist(),
                 hovertemplate="<b>%{text} (Excluded)</b><br>Row: %{x}<br>Signal: %{y:.1f}<extra></extra>",
             )
@@ -567,18 +600,17 @@ def build_amplitude_triage_figure(batch: Batch) -> go.Figure:
 
     med_val = pd.to_numeric(valid[signal_col], errors="coerce").median() if not valid.empty else np.nan
     if pd.notna(med_val) and med_val > 0:
-        fig.add_hline(y=float(med_val), line_dash="solid", line_color="#64748b", annotation_text="Median")
-        fig.add_hline(y=float(0.5 * med_val), line_dash="dot", line_color="#f59e0b", annotation_text="0.5×")
-        fig.add_hline(y=float(2.0 * med_val), line_dash="dot", line_color="#f59e0b", annotation_text="2.0×")
+        fig.add_hline(y=float(med_val), line_dash="solid", line_color="#64748B", annotation_text="Median")
+        fig.add_hline(y=float(0.5 * med_val), line_dash="dot", line_color="#D97706", annotation_text="0.5×")
+        fig.add_hline(y=float(2.0 * med_val), line_dash="dot", line_color="#D97706", annotation_text="2.0×")
 
-    fig.update_layout(
-        title=f"Injection Signal Triage ({signal_col} vs. Row)",
+    return _apply_workbench_plot_style(
+        fig,
+        f"Injection Signal Triage ({signal_col} vs. Row)",
+        height=360,
         xaxis_title="Row",
         yaxis_title=signal_col,
-        template="plotly_white",
-        height=360,
     )
-    return fig
 
 
 def build_linearity_figure(
@@ -591,8 +623,7 @@ def build_linearity_figure(
     try:
         area_col = batch.detect_area_column(area_column)
     except ValueError:
-        fig.update_layout(title="Linearity Preview (no area column found)", template="plotly_white")
-        return fig
+        return _apply_workbench_plot_style(fig, "Linearity Preview (no area column found)", height=340)
 
     valid = batch.replicates[~batch.replicates["excluded"]].copy()
     valid = valid[~batch.is_blank_mask(valid)].copy()
@@ -604,17 +635,17 @@ def build_linearity_figure(
     )
     sub = sub.dropna(subset=[area_col, y_col])
     if sub.empty:
-        fig.update_layout(title="Linearity Preview (no matching replicates)", template="plotly_white")
-        return fig
+        return _apply_workbench_plot_style(fig, "Linearity Preview (no matching replicates)", height=340)
 
-    for sname, grp in sub.groupby("sample_name"):
+    palette = ["#0F766E", "#0284C7", "#6366F1", "#D97706"]
+    for idx, (sname, grp) in enumerate(sub.groupby("sample_name")):
         fig.add_trace(
             go.Scatter(
                 x=grp[area_col].tolist(),
                 y=grp[y_col].tolist(),
                 mode="markers",
                 name=str(sname),
-                marker=dict(size=9),
+                marker=dict(size=9, color=palette[idx % len(palette)]),
                 text=grp["row"].tolist(),
                 hovertemplate="Row %{text}<br>Area: %{x:.3f}<br>δ: %{y:.3f} ‰<extra></extra>",
             )
@@ -631,18 +662,17 @@ def build_linearity_figure(
                 y=(slope * x_line + intercept).tolist(),
                 mode="lines",
                 name=f"OLS (slope={slope:.5f}, p={p_val:.3g}, R²={r_val**2:.3f})",
-                line=dict(color="#d97706", dash="dash", width=2),
+                line=dict(color="#D97706", dash="dash", width=2),
             )
         )
 
-    fig.update_layout(
-        title=f"Linearity Preview ({batch.config.target_column} vs. {area_col})",
+    return _apply_workbench_plot_style(
+        fig,
+        f"Linearity Preview ({batch.config.target_column} vs. {area_col})",
+        height=380,
         xaxis_title=area_col,
         yaxis_title=f"Pre-Linearity {batch.config.target_column} (‰)",
-        template="plotly_white",
-        height=380,
     )
-    return fig
 
 
 def build_drift_figure(
@@ -655,8 +685,7 @@ def build_drift_figure(
     y_col = batch.get_pre_drift_column()
     valid = batch.replicates[~batch.replicates["excluded"]].dropna(subset=["row", y_col]).copy()
     if valid.empty:
-        fig.update_layout(title="Drift Preview (no valid rows)", template="plotly_white")
-        return fig
+        return _apply_workbench_plot_style(fig, "Drift Preview (no valid rows)", height=340)
 
     fig.add_trace(
         go.Scatter(
@@ -664,7 +693,7 @@ def build_drift_figure(
             y=valid[y_col].tolist(),
             mode="markers",
             name="All Valid Injections",
-            marker=dict(size=7, color="#cbd5e1"),
+            marker=dict(size=7, color="#94A3B8", opacity=0.75),
             text=valid["sample_name"].tolist(),
             hovertemplate="<b>%{text}</b><br>Row: %{x}<br>δ: %{y:.3f} ‰<extra></extra>",
         )
@@ -679,7 +708,7 @@ def build_drift_figure(
                     y=mon_df[y_col].tolist(),
                     mode="markers",
                     name=f"Monitor: {monitor_name}",
-                    marker=dict(size=10, color="#2563eb", line=dict(width=1, color="#0f172a")),
+                    marker=dict(size=10, color="#0284C7", line=dict(width=1, color="#0F172A")),
                     text=mon_df["sample_name"].tolist(),
                 )
             )
@@ -699,7 +728,7 @@ def build_drift_figure(
                         y=y_grid.tolist(),
                         mode="lines",
                         name="Quadratic Preview",
-                        line=dict(color="#dc2626", dash="dash", width=2),
+                        line=dict(color="#DC2626", dash="dash", width=2),
                     )
                 )
             elif norm_m == "bracketing":
@@ -717,7 +746,7 @@ def build_drift_figure(
                             y=b_means,
                             mode="lines+markers",
                             name=f"Bracketing ({len(b_rows)} blocks)",
-                            line=dict(color="#dc2626", dash="dash", width=2),
+                            line=dict(color="#DC2626", dash="dash", width=2),
                             marker=dict(size=9, symbol="diamond"),
                         )
                     )
@@ -730,63 +759,61 @@ def build_drift_figure(
                         y=(slope * x_grid + intercept).tolist(),
                         mode="lines",
                         name=f"Linear Preview (R²={r_val**2:.3f})",
-                        line=dict(color="#dc2626", dash="dash", width=2),
+                        line=dict(color="#DC2626", dash="dash", width=2),
                     )
                 )
 
-    fig.update_layout(
-        title=f"Temporal Drift Preview ({method.title()})",
+    return _apply_workbench_plot_style(
+        fig,
+        f"Temporal Drift Preview ({method.title()})",
+        height=380,
         xaxis_title="Row",
         yaxis_title=f"Pre-Drift {batch.config.target_column} (‰)",
-        template="plotly_white",
-        height=380,
     )
-    return fig
 
 
 def build_calibration_figure(batch: Batch) -> go.Figure:
     """Builds an interactive Plotly calibration curve from a processed Batch."""
     fig = go.Figure()
     if batch.strategy is None:
-        fig.update_layout(title="Calibration Curve (run calibration first)", template="plotly_white")
-        return fig
+        return _apply_workbench_plot_style(fig, "Calibration Curve (run calibration first)", height=360)
 
     valid = batch.replicates[~batch.replicates["excluded"]].copy()
     valid["canonical_name"] = valid["sample_name"].apply(lambda x: batch.get_canonical_name(x, batch.anchors))
     anc = valid[valid["canonical_name"].notna()].copy()
     if anc.empty:
-        fig.update_layout(title="Calibration Curve (no anchor rows)", template="plotly_white")
-        return fig
+        return _apply_workbench_plot_style(fig, "Calibration Curve (no anchor rows)", height=360)
 
+    palette = ["#0F766E", "#0284C7", "#6366F1", "#D97706"]
     if type(batch.strategy).__name__ == "SinglePointOffset" or anc["canonical_name"].nunique() == 1:
-        for name, grp in anc.groupby("canonical_name"):
+        for idx, (name, grp) in enumerate(anc.groupby("canonical_name")):
             fig.add_trace(
                 go.Scatter(
                     x=grp["row"].tolist(),
                     y=grp["working_value"].tolist(),
                     mode="markers+lines",
                     name=str(name),
+                    marker=dict(size=9, color=palette[idx % len(palette)]),
                 )
             )
-            fig.add_hline(y=float(batch.anchors[str(name)].d_true), line_dash="dash", line_color="#10b981")
-        fig.update_layout(
-            title="Single-Point Offset Calibration",
+            fig.add_hline(y=float(batch.anchors[str(name)].d_true), line_dash="dash", line_color="#0F766E")
+        return _apply_workbench_plot_style(
+            fig,
+            "Single-Point Offset Calibration",
+            height=400,
             xaxis_title="Row",
             yaxis_title=batch.get_working_value_label(),
-            template="plotly_white",
-            height=400,
         )
-        return fig
 
     anc["d_true"] = anc["canonical_name"].apply(lambda x: batch.anchors[x].d_true)
-    for name, grp in anc.groupby("canonical_name"):
+    for idx, (name, grp) in enumerate(anc.groupby("canonical_name")):
         fig.add_trace(
             go.Scatter(
                 x=grp["d_true"].tolist(),
                 y=grp["working_value"].tolist(),
                 mode="markers",
                 name=str(name),
-                marker=dict(size=10),
+                marker=dict(size=10, color=palette[idx % len(palette)]),
             )
         )
     t_min, t_max = float(anc["d_true"].min()), float(anc["d_true"].max())
@@ -799,34 +826,32 @@ def build_calibration_figure(batch: Batch) -> go.Figure:
             y=y_line.tolist(),
             mode="lines",
             name=f"Fit: y={batch.strategy.slope:.4f}x + {batch.strategy.intercept:.3f} (R²={batch.strategy.r_squared:.4f})",
-            line=dict(color="#0f172a", width=2),
+            line=dict(color="#0F172A", width=2),
         )
     )
-    fig.update_layout(
-        title=f"Scale Calibration ({type(batch.strategy).__name__})",
+    return _apply_workbench_plot_style(
+        fig,
+        f"Scale Calibration ({type(batch.strategy).__name__})",
+        height=400,
         xaxis_title=f"Certified Value (‰ vs. {batch.config.scale})",
         yaxis_title=batch.get_working_value_label(),
-        template="plotly_white",
-        height=400,
     )
-    return fig
 
 
 def build_uncertainty_budget_figure(batch: Batch) -> go.Figure:
     """Builds a horizontal 100% stacked bar chart of ISO 17025 variance contributions."""
     fig = go.Figure()
     if batch.summary is None:
-        fig.update_layout(title="Uncertainty Budget (process batch first)", template="plotly_white")
-        return fig
+        return _apply_workbench_plot_style(fig, "Uncertainty Budget (process batch first)", height=340)
 
     budget = batch.get_uncertainty_budget(round_decimals=None)
     samples = [str(idx) for idx in budget.index]
     components = [
-        ("pct_measurement", "Measurement", "#2563eb"),
-        ("pct_anchors", "Anchors", "#10b981"),
-        ("pct_blank", "Blank", "#f59e0b"),
-        ("pct_linearity", "Linearity", "#8b5cf6"),
-        ("pct_drift", "Drift", "#ef4444"),
+        ("pct_measurement", "Measurement", "#0284C7"),
+        ("pct_anchors", "Anchors", "#0F766E"),
+        ("pct_blank", "Blank", "#D97706"),
+        ("pct_linearity", "Linearity", "#6366F1"),
+        ("pct_drift", "Drift", "#DC2626"),
     ]
     for col, label, color in components:
         if col in budget.columns:
@@ -839,16 +864,15 @@ def build_uncertainty_budget_figure(batch: Batch) -> go.Figure:
                     marker=dict(color=color),
                 )
             )
-    fig.update_layout(
-        title="ISO 17025 Uncertainty Budget (% Variance Contribution)",
+    return _apply_workbench_plot_style(
+        fig,
+        "ISO 17025 Uncertainty Budget (% Variance Contribution)",
+        height=max(320, 42 * len(samples) + 120),
         barmode="stack",
         xaxis_title="Variance Contribution (%)",
         yaxis_title="Sample / Group",
         xaxis=dict(range=[0, 100]),
-        template="plotly_white",
-        height=max(320, 42 * len(samples) + 120),
     )
-    return fig
 
 
 def export_excel_bytes(batch: Batch, round_decimals: Optional[int] = None) -> bytes:
