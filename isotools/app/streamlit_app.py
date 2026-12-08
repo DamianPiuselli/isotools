@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 import numpy as np
 import pandas as pd
 import streamlit as st
+from PIL import Image
 
 from isotools.app.helpers import (
     SYSTEM_LABELS,
@@ -109,10 +110,21 @@ def _cached_export_html(
     )
 
 
+@st.cache_data(show_spinner=False)
 def _load_sidebar_logo_bytes() -> Optional[bytes]:
-    """Loads the packaged LIH sidebar logo PNG bytes for local & stlite WASM rendering."""
+    """Loads the packaged LIH logo padded onto a white badge canvas for local & WASM rendering."""
     try:
-        return importlib.resources.files("isotools.app").joinpath("assets/isologo_lih.png").read_bytes()
+        raw_png = importlib.resources.files("isotools.app").joinpath("assets/isologo_lih.png").read_bytes()
+        with Image.open(io.BytesIO(raw_png)) as im:
+            logo = im.convert("RGBA")
+        canvas_w, canvas_h = max(logo.width + 520, 760), max(logo.height + 64, 510)
+        badge = Image.new("RGB", (canvas_w, canvas_h), (255, 255, 255))
+        offset_x = (canvas_w - logo.width) // 2
+        offset_y = (canvas_h - logo.height) // 2
+        badge.paste(logo, (offset_x, offset_y), logo)
+        buf = io.BytesIO()
+        badge.save(buf, format="PNG")
+        return buf.getvalue()
     except Exception:
         return None
 
@@ -415,10 +427,8 @@ with st.sidebar:
     logo_bytes = _load_sidebar_logo_bytes()
     if logo_bytes:
         with st.container(border=True):
-            with st.container(horizontal=True, horizontal_alignment="center"):
-                st.image(logo_bytes, width=68, alt="LIH — Laboratorio de Isotopía Hidrológica")
-            with st.container(horizontal=True, horizontal_alignment="center"):
-                st.caption("Laboratorio de Isotopía Hidrológica")
+            st.image(logo_bytes, width="stretch", alt="LIH — Laboratorio de Isotopía Hidrológica")
+            st.caption("Laboratorio de Isotopía Hidrológica", text_alignment="center")
 
     st.header("Sequence data")
 
