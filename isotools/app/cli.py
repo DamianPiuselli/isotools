@@ -20,17 +20,14 @@ def main() -> None:
 
     app_path = Path(__file__).with_name("streamlit_app.py")
     user_args = list(sys.argv[1:])
-    default_theme_flags = {
-        "--theme.base": "light",
-        "--theme.primaryColor": "#1D4ED8",
-        "--theme.backgroundColor": "#F8FAFC",
-        "--theme.secondaryBackgroundColor": "#F1F5F9",
-        "--theme.textColor": "#0F172A",
-    }
     theme_args: list[str] = []
-    for flag, val in default_theme_flags.items():
-        if not any(a == flag or a.startswith(f"{flag}=") for a in user_args):
-            theme_args.append(f"{flag}={val}")
+
+    has_cwd_config = (Path.cwd() / ".streamlit" / "config.toml").exists()
+    has_base_flag = any(a == "--theme.base" or a.startswith("--theme.base=") for a in user_args)
+    if not has_cwd_config and not has_base_flag:
+        packaged_theme = Path(__file__).parent / "assets" / "theme.toml"
+        if packaged_theme.exists():
+            theme_args.append(f"--theme.base={packaged_theme}")
 
     cmd = [sys.executable, "-m", "streamlit", "run", str(app_path), *theme_args, *user_args]
     result = subprocess.run(cmd, check=False)

@@ -12,6 +12,7 @@ from typing import Optional
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE_HTML = REPO_ROOT / "web" / "index.html"
 STREAMLIT_APP = REPO_ROOT / "isotools" / "app" / "streamlit_app.py"
+STREAMLIT_CONFIG = REPO_ROOT / ".streamlit" / "config.toml"
 
 
 def build_site(
@@ -42,6 +43,10 @@ def build_site(
 
     shutil.copy2(wheel_path, wheels_out / wheel_path.name)
     shutil.copy2(STREAMLIT_APP, output_dir / "streamlit_app.py")
+    if STREAMLIT_CONFIG.exists():
+        streamlit_dir = output_dir / ".streamlit"
+        streamlit_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(STREAMLIT_CONFIG, streamlit_dir / "config.toml")
 
     html_content = TEMPLATE_HTML.read_text(encoding="utf-8").replace("__ISOTOOLS_WHEEL__", wheel_path.name)
     (output_dir / "index.html").write_text(html_content, encoding="utf-8")

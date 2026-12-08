@@ -194,7 +194,10 @@ def test_streamlit_app_syntax_and_wasm_site_builder(tmp_path: Path) -> None:
     out_site = build_site(output_dir=tmp_path / "_site", wheel_dir=wheel_dir, skip_build=True)
     assert (out_site / ".nojekyll").exists()
     assert (out_site / "streamlit_app.py").exists()
+    assert (out_site / ".streamlit" / "config.toml").exists()
     assert (out_site / "wheels" / dummy_wheel.name).exists()
     index_html = (out_site / "index.html").read_text(encoding="utf-8")
     assert dummy_wheel.name in index_html
     assert "__ISOTOOLS_WHEEL__" not in index_html
+    assert "@stlite/browser@1.13.0/build/stlite.css" in index_html
+    assert "@stlite/browser@1.13.0/build/stlite.js" in index_html

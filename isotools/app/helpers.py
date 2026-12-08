@@ -533,14 +533,13 @@ def _apply_workbench_plot_style(
     **extra: Any,
 ) -> go.Figure:
     """Applies consistent transparent, theme-aware styling to workbench Plotly figures."""
-    grid_color = "rgba(148, 163, 184, 0.28)"
+    grid_color = "rgba(148, 163, 184, 0.25)"
     fig.update_layout(
-        title=dict(text=title, font=dict(size=15, color="#0F172A")),
+        title=dict(text=title, font=dict(size=15)),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         font=dict(
             family='system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-            color="#0F172A",
             size=12,
         ),
         margin=dict(l=54, r=24, t=58, b=46),
@@ -709,7 +708,7 @@ def build_drift_figure(
                     y=mon_df[y_col].tolist(),
                     mode="markers",
                     name=f"Monitor: {monitor_name}",
-                    marker=dict(size=10, color="#2563EB", line=dict(width=1, color="#0F172A")),
+                    marker=dict(size=10, color="#2563EB", line=dict(width=1, color="#94A3B8")),
                     text=mon_df["sample_name"].tolist(),
                 )
             )
@@ -827,7 +826,7 @@ def build_calibration_figure(batch: Batch) -> go.Figure:
             y=y_line.tolist(),
             mode="lines",
             name=f"Fit: y={batch.strategy.slope:.4f}x + {batch.strategy.intercept:.3f} (R²={batch.strategy.r_squared:.4f})",
-            line=dict(color="#0F172A", width=2),
+            line=dict(color="#F59E0B", width=2.5),
         )
     )
     return _apply_workbench_plot_style(

@@ -26,7 +26,7 @@ requires-python = ">=3.10"
 
 [project.optional-dependencies]
 app = [
-    "streamlit>=1.38.0",
+    "streamlit>=1.65.0",
 ]
 dev = [
     "pytest>=8.0",
@@ -46,11 +46,12 @@ dev = [
 
 [tool.setuptools]
 packages = ["isotools", "isotools.app", "isotools.metrology", "isotools.pipeline", "isotools.profiles", "isotools.readers", "isotools.reporting", "isotools.strategies", "isotools.utils"]
-package-data = { "isotools.reporting" = ["templates/*.html"], "isotools.app" = ["assets/*.png"] }
+package-data = { "isotools.reporting" = ["templates/*.html"], "isotools.app" = ["assets/*.png", "assets/*.toml"] }
 
 [tool.ruff]
 line-length = 120
 target-version = "py310"
+extend-exclude = [".agents"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B"]

@@ -971,7 +971,7 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.8.0" },
     { name = "scipy", specifier = ">=1.7.0" },
     { name = "seaborn", specifier = ">=0.11.0" },
-    { name = "streamlit", marker = "extra == 'app'", specifier = ">=1.38.0" },
+    { name = "streamlit", marker = "extra == 'app'", specifier = ">=1.65.0" },
     { name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=2.0.0" },
     { name = "xlrd", specifier = ">=2.0.1" },
 ]

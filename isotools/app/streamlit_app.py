@@ -514,7 +514,8 @@ with st.sidebar:
     if st.session_state["data_bytes"] is not None:
         sheets = list_excel_sheets(st.session_state["data_bytes"], st.session_state["data_name"])
         if len(sheets) > 1:
-            sheet_name = st.selectbox("Excel Worksheet", options=sheets, index=0)
+            picked_sheet = st.selectbox("Excel Worksheet", options=sheets, index=0)
+            sheet_name = picked_sheet if picked_sheet is not None else sheets[0]
         elif len(sheets) == 1:
             sheet_name = sheets[0]
 
@@ -686,22 +687,24 @@ with tab_import:
 
         tech_keys = list(CFIRMS_TECHNIQUES.keys())
         cur_tech = st.session_state["technique"] if st.session_state["technique"] in tech_keys else "ea_irms"
-        sel_tech = c_m1.selectbox(
+        sel_tech_raw = c_m1.selectbox(
             "CF-IRMS Technique",
             options=tech_keys,
             index=tech_keys.index(cur_tech),
             format_func=lambda k: str(CFIRMS_TECHNIQUES[k]["label"]),
         )
+        sel_tech: str = sel_tech_raw if sel_tech_raw is not None else cur_tech
         st.session_state["technique"] = sel_tech
 
         sys_keys = list(SYSTEM_CONFIGS.keys()) + ["custom"]
         cur_sys = st.session_state["system_key"] if st.session_state["system_key"] in sys_keys else "d15n"
-        sel_sys = c_m2.selectbox(
+        sel_sys_raw = c_m2.selectbox(
             "Isotope System (Analyte)",
             options=sys_keys,
             index=sys_keys.index(cur_sys),
             format_func=lambda k: SYSTEM_LABELS.get(k, k),
         )
+        sel_sys: str = sel_sys_raw if sel_sys_raw is not None else cur_sys
         if sel_sys != st.session_state["system_key"]:
             st.session_state["system_key"] = sel_sys
             st.session_state["scale"] = _default_scale_for(sel_sys)
@@ -1245,7 +1248,7 @@ with tab_corr:
             if sel_blk == "Custom...":
                 blk_id_input = st.text_input("Custom Blank Identifier / Substring", value="").strip()
             else:
-                blk_id_input = sel_blk
+                blk_id_input = sel_blk or ""
             st.session_state["blank_identifier"] = blk_id_input
             _render_cue(evaluate_blank_cue(batch, blk_id_input))
 
