@@ -795,7 +795,7 @@ if batch is not None:
         except Exception as exc:
             meta_error = f"Could not read metadata CSV: {exc}"
 
-    has_amount = "amount" in batch.replicates.columns and batch.replicates["amount"].notna().any()
+    has_amount = bool("amount" in batch.replicates.columns and batch.replicates["amount"].notna().any())
     recipe = RunRecipe(
         system=cur_sys,
         sheet_name=sheet_name,
@@ -1329,8 +1329,10 @@ if tab_triage.open:
                 if "amount" in display_cols:
                     triage_col_cfg["amount"] = st.column_config.NumberColumn("Amount", format="%.3f")
 
+                triage_view_df = batch.replicates[display_cols].copy()
+                triage_view_df.attrs = {}
                 edited_df = st.data_editor(
-                    batch.replicates[display_cols],
+                    triage_view_df,
                     width="stretch",
                     hide_index=True,
                     disabled=[c for c in display_cols if c != "excluded"],
@@ -1748,7 +1750,7 @@ if tab_cal.open:
                     st.session_state["use_method_precision"] = new_ump
                     tab3_changed = True
 
-                has_amount = "amount" in batch.replicates.columns and batch.replicates["amount"].notna().any()
+                has_amount = bool("amount" in batch.replicates.columns and batch.replicates["amount"].notna().any())
                 new_elem = c_opt3.toggle(
                     f"Calibrate elemental %{batch.config.element_symbol}",
                     value=bool(st.session_state["elemental_enabled"]) and has_amount,
