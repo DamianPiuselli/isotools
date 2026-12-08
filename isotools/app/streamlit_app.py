@@ -2,8 +2,6 @@
 Interactive CF-IRMS Analyst Workbench built on isotools + Streamlit (runs locally & in stlite WASM).
 """
 
-import base64
-import html
 import importlib.resources
 import io
 from dataclasses import replace
@@ -51,16 +49,15 @@ from isotools.profiles.recipe import STRATEGY_REGISTRY, SYSTEM_CONFIGS, RunRecip
 
 st.set_page_config(
     page_title="isotools — Interactive CF-IRMS Workbench",
-    page_icon="🧪",
+    page_icon=":material/science:",
     layout="wide",
 )
 
 
-def _load_sidebar_logo_b64() -> Optional[str]:
-    """Loads the packaged LIH sidebar logo PNG as Base64 for local & stlite WASM rendering."""
+def _load_sidebar_logo_bytes() -> Optional[bytes]:
+    """Loads the packaged LIH sidebar logo PNG bytes for local & stlite WASM rendering."""
     try:
-        raw_png = importlib.resources.files("isotools.app").joinpath("assets/isologo_lih.png").read_bytes()
-        return base64.b64encode(raw_png).decode("ascii")
+        return importlib.resources.files("isotools.app").joinpath("assets/isologo_lih.png").read_bytes()
     except Exception:
         return None
 
@@ -97,30 +94,28 @@ def _render_context_bar(
         stages.append(f"Drift ({st.session_state.get('drift_method', 'linear')})")
     stages_text = ", ".join(stages) if stages else "Raw / Uncorrected"
 
-    pills: List[str] = [
-        f'<span class="iso-pill">{html.escape(str(st.session_state.get("data_name", "")))}</span>',
-        f'<span class="iso-pill">{html.escape(tech_short)}</span>',
-        f'<span class="iso-pill iso-pill-accent">{html.escape(sys_label)} · {html.escape(scale_label)}</span>',
-    ]
-    if batch_obj is not None and not batch_obj.replicates.empty:
-        total_n = len(batch_obj.replicates)
-        incl_n = total_n - int(batch_obj.replicates["excluded"].sum())
-        pills.append(f'<span class="iso-pill">{incl_n}/{total_n} valid</span>')
-        n_alerts = len(batch_obj.alerts)
-        if n_alerts == 0:
-            pills.append('<span class="iso-pill iso-pill-ok">0 alerts</span>')
-        else:
-            pills.append(f'<span class="iso-pill iso-pill-warn">{n_alerts} alert(s)</span>')
-    pills.append(f'<span class="iso-pill">Stages: {html.escape(stages_text)}</span>')
-    if processed_ok and batch_obj is not None and getattr(batch_obj, "strategy", None) is not None:
-        r2_val = float(batch_obj.strategy.r_squared)
-        pills.append(f'<span class="iso-pill iso-pill-ok">Calibrated · R² = {r2_val:.4f}</span>')
-    elif batch_obj is not None:
-        pills.append('<span class="iso-pill">Uncalibrated</span>')
-    if profile_obj is not None:
-        pills.append(f'<span class="iso-pill">Profile: {html.escape(profile_obj.name)}</span>')
-
-    slot.markdown(f'<div class="iso-context-bar">{"".join(pills)}</div>', unsafe_allow_html=True)
+    with slot.container(border=True):
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.badge(str(st.session_state.get("data_name", "")), icon=":material/description:", color="gray")
+            st.badge(tech_short, icon=":material/biotech:", color="gray")
+            st.badge(f"{sys_label} · {scale_label}", icon=":material/science:", color="blue")
+            if batch_obj is not None and not batch_obj.replicates.empty:
+                total_n = len(batch_obj.replicates)
+                incl_n = total_n - int(batch_obj.replicates["excluded"].sum())
+                st.badge(f"{incl_n}/{total_n} valid", icon=":material/fact_check:", color="gray")
+                n_alerts = len(batch_obj.alerts)
+                if n_alerts == 0:
+                    st.badge("0 alerts", icon=":material/check_circle:", color="green")
+                else:
+                    st.badge(f"{n_alerts} alert(s)", icon=":material/warning:", color="orange")
+            st.badge(f"Stages: {stages_text}", icon=":material/layers:", color="gray")
+            if processed_ok and batch_obj is not None and getattr(batch_obj, "strategy", None) is not None:
+                r2_val = float(batch_obj.strategy.r_squared)
+                st.badge(f"Calibrated · R² = {r2_val:.4f}", icon=":material/verified:", color="green")
+            elif batch_obj is not None:
+                st.badge("Uncalibrated", icon=":material/pending:", color="gray")
+            if profile_obj is not None:
+                st.badge(f"Profile: {profile_obj.name}", icon=":material/badge:", color="blue")
 
 
 def _style_qaqc_table(df: pd.DataFrame) -> Any:
@@ -287,200 +282,24 @@ def _df_to_standards(df: pd.DataFrame, target_column: str, default_scale: str) -
 
 _init_defaults()
 
-st.markdown(
-    """
-    <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-    html, body, [class*="css"] {
-        font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }
-    header[data-testid="stHeader"] {
-        background: rgba(248, 250, 252, 0.9);
-    }
-    .block-container {
-        padding-top: 3.6rem;
-        padding-bottom: 3rem;
-        max-width: 1320px;
-    }
-    .iso-masthead {
-        background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
-        color: #ffffff;
-        padding: 1.25rem 1.6rem;
-        border-radius: 14px;
-        margin-bottom: 1.35rem;
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.75rem;
-        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.09);
-    }
-    .iso-masthead h1 {
-        margin: 0;
-        font-size: 1.38rem;
-        font-weight: 700;
-        letter-spacing: -0.015em;
-        color: #ffffff;
-        line-height: 1.25;
-    }
-    .iso-masthead p {
-        margin: 0.2rem 0 0 0;
-        font-size: 0.85rem;
-        color: #cbd5e1;
-        line-height: 1.4;
-    }
-    .iso-masthead-badge {
-        font-size: 0.72rem;
-        font-weight: 600;
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
-        color: #dbeafe;
-        background: rgba(37, 99, 235, 0.25);
-        border: 1px solid rgba(147, 197, 253, 0.35);
-        border-radius: 999px;
-        padding: 0.28rem 0.75rem;
-        white-space: nowrap;
-    }
-    [data-baseweb="tab-list"] {
-        gap: 0.35rem;
-        border-bottom: 1px solid #e2e8f0;
-        padding-bottom: 0.15rem;
-    }
-    [data-baseweb="tab"] {
-        border-radius: 8px 8px 0 0;
-        padding: 0.45rem 0.85rem;
-        font-weight: 500;
-        color: #475569;
-    }
-    [data-baseweb="tab"]:hover {
-        background-color: #eff6ff;
-        color: #1d4ed8;
-    }
-    [data-baseweb="tab"][aria-selected="true"] {
-        color: #1d4ed8;
-        font-weight: 600;
-        background-color: #eff6ff;
-    }
-    [data-testid="stMetric"] {
-        background-color: #ffffff;
-        border: 1px solid #e2e8f0;
-        border-radius: 10px;
-        padding: 0.75rem 1rem;
-        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-    }
-    [data-testid="stMetricValue"],
-    [data-testid="stDataFrame"] {
-        font-variant-numeric: tabular-nums;
-    }
-    .iso-context-bar {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 0.45rem;
-        padding: 0.65rem 1rem;
-        margin: 0 0 1.1rem 0;
-        background: #ffffff;
-        border: 1px solid #e2e8f0;
-        border-radius: 10px;
-        font-size: 0.82rem;
-        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
-    }
-    .iso-pill {
-        display: inline-flex;
-        align-items: center;
-        padding: 0.18rem 0.6rem;
-        border-radius: 999px;
-        background: #f1f5f9;
-        color: #0f172a;
-        border: 1px solid #e2e8f0;
-        font-weight: 500;
-    }
-    .iso-pill-accent {
-        background: #eff6ff;
-        color: #1d4ed8;
-        border-color: #bfdbfe;
-        font-weight: 600;
-    }
-    .iso-pill-ok {
-        background: #ecfdf5;
-        color: #047857;
-        border-color: #a7f3d0;
-        font-weight: 600;
-    }
-    .iso-pill-warn {
-        background: #fffbeb;
-        color: #b45309;
-        border-color: #fde68a;
-        font-weight: 600;
-    }
-    .iso-pill-danger {
-        background: #fef2f2;
-        color: #b91c1c;
-        border-color: #fecaca;
-        font-weight: 600;
-    }
-    .iso-step-strip {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.55rem;
-        margin: 0.95rem 0 0.45rem 0;
-    }
-    .iso-demo-desc {
-        min-height: 4.5rem;
-        font-size: 0.86rem;
-        line-height: 1.5;
-        color: #475569;
-        margin: 0.4rem 0 0.95rem 0;
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
-st.markdown(
-    """
-    <div class="iso-masthead">
-        <div>
-            <h1>isotools — Interactive CF-IRMS Workbench</h1>
-            <p>Zero-code stable isotope scale normalization, diagnostics, and uncertainty budgeting — 100% local in Python.</p>
-        </div>
-        <span class="iso-masthead-badge">ISO/IEC 17025 · FIRMS 3rd Ed.</span>
-    </div>
-    """,
-    unsafe_allow_html=True,
+with st.container(horizontal=True, vertical_alignment="center"):
+    st.title("isotools CF-IRMS Workbench", anchor=False)
+    st.badge("ISO/IEC 17025 · FIRMS 3rd Ed.", icon=":material/verified:", color="blue")
+st.caption(
+    "Zero-code stable isotope scale normalization, diagnostics, and uncertainty budgeting — 100% local in Python."
 )
 
 # --- Sidebar: Logo, Data Source, LabProfile, and Recipe Import ---
 with st.sidebar:
-    logo_b64 = _load_sidebar_logo_b64()
-    if logo_b64:
-        st.markdown(
-            f"""
-            <div style="
-                background: #ffffff;
-                border: 1px solid #e2e8f0;
-                border-radius: 12px;
-                padding: 0.55rem 0.65rem 0.45rem 0.65rem;
-                margin-bottom: 0.75rem;
-                text-align: center;
-                box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-            ">
-                <img src="data:image/png;base64,{logo_b64}"
-                     alt="LIH — Laboratorio de Isotopía Hidrológica"
-                     style="max-height: 84px; width: auto; display: block; margin: 0 auto;" />
-                <div style="
-                    margin-top: 0.35rem;
-                    font-size: 0.72rem;
-                    font-weight: 600;
-                    color: #334155;
-                    letter-spacing: 0.02em;
-                ">Laboratorio de Isotopía Hidrológica</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+    logo_bytes = _load_sidebar_logo_bytes()
+    if logo_bytes:
+        with st.container(border=True):
+            with st.container(horizontal=True, horizontal_alignment="center"):
+                st.image(logo_bytes, width=68, alt="LIH — Laboratorio de Isotopía Hidrológica")
+            with st.container(horizontal=True, horizontal_alignment="center"):
+                st.caption("Laboratorio de Isotopía Hidrológica")
 
-    st.header("Sequence Data")
+    st.header("Sequence data")
 
     uploaded_data = st.file_uploader(
         "Sequence File (.xlsx, .xls, .csv, .tsv)",
@@ -519,9 +338,9 @@ with st.sidebar:
         elif len(sheets) == 1:
             sheet_name = sheets[0]
 
-    st.markdown('<div style="height: 0.35rem"></div>', unsafe_allow_html=True)
+    st.space("small")
 
-    with st.expander("Built-in CF-IRMS Demos", expanded=False):
+    with st.expander("Built-in CF-IRMS demos", expanded=False):
         c_demo1, c_demo2 = st.columns(2)
         if c_demo1.button("EA δ15N", use_container_width=True):
             fname, dbytes, demo_recipe = build_demo_sequence_bytes("nitrogen_ea")
@@ -599,36 +418,34 @@ with st.sidebar:
 
 if st.session_state["data_bytes"] is None:
     with st.container(border=True):
-        st.markdown("### Zero-Code CF-IRMS Reduction Workflow")
+        st.subheader("Zero-code CF-IRMS reduction workflow")
         st.markdown(
             "Upload an Excel or CSV/TSV sequence file in the left sidebar, or launch one of the built-in "
             "demonstration datasets below. All calculations execute locally in Python."
         )
-        steps_html = "".join(
-            f'<span class="iso-pill">{s}</span>'
-            for s in (
-                "0. Method & Import",
-                "1. Triage & Exclusions",
-                "2. Pre-Calibration Cues",
+        with st.container(horizontal=True):
+            for step_label in (
+                "0. Method & import",
+                "1. Triage & exclusions",
+                "2. Pre-calibration cues",
                 "3. Calibration & QA/QC",
-                "4. Kragten + MC Uncertainty",
-                "5. Excel / HTML + Recipe",
-            )
-        )
-        st.markdown(f'<div class="iso-step-strip">{steps_html}</div>', unsafe_allow_html=True)
+                "4. Kragten + MC uncertainty",
+                "5. Excel / HTML + recipe",
+            ):
+                st.badge(step_label, color="gray")
 
-    st.markdown('<div style="height: 0.5rem"></div>', unsafe_allow_html=True)
+    st.space("small")
 
     c_h1, c_h2, c_h3 = st.columns(3, gap="medium")
     with c_h1:
-        with st.container(border=True):
-            st.markdown("#### EA-IRMS δ15N")
-            st.markdown(
-                '<p class="iso-demo-desc">Combustion nitrogen run with empty-capsule blank, varying-area '
-                "linearity, drift monitor, %N, and replicate outlier triage.</p>",
-                unsafe_allow_html=True,
+        with st.container(border=True, height="stretch"):
+            st.markdown("#### :material/air: EA-IRMS δ15N")
+            st.caption(
+                "Combustion nitrogen run with empty-capsule blank, varying-area linearity, drift monitor, %N, "
+                "and replicate outlier triage."
             )
-            if st.button("Load EA δ15N Demo", key="hero_demo_n", type="primary", use_container_width=True):
+            st.space("stretch")
+            if st.button("Load EA δ15N demo", key="hero_demo_n", type="primary", use_container_width=True):
                 fname, dbytes, demo_recipe = build_demo_sequence_bytes("nitrogen_ea")
                 st.session_state["data_bytes"] = dbytes
                 st.session_state["data_name"] = fname
@@ -636,14 +453,14 @@ if st.session_state["data_bytes"] is None:
                 st.rerun()
 
     with c_h2:
-        with st.container(border=True):
-            st.markdown("#### TC/EA Water δ18O")
-            st.markdown(
-                '<p class="iso-demo-desc">Pyrolysis liquid water run on VSMOW-SLAP with multi-injection '
-                "memory carryover and first-k vial exclusion.</p>",
-                unsafe_allow_html=True,
+        with st.container(border=True, height="stretch"):
+            st.markdown("#### :material/water_drop: TC/EA water δ18O")
+            st.caption(
+                "Pyrolysis liquid water run on VSMOW-SLAP with multi-injection memory carryover and first-k vial "
+                "exclusion."
             )
-            if st.button("Load Water δ18O Demo", key="hero_demo_o", type="primary", use_container_width=True):
+            st.space("stretch")
+            if st.button("Load water δ18O demo", key="hero_demo_o", type="primary", use_container_width=True):
                 fname, dbytes, demo_recipe = build_demo_sequence_bytes("water_o18")
                 st.session_state["data_bytes"] = dbytes
                 st.session_state["data_name"] = fname
@@ -651,14 +468,14 @@ if st.session_state["data_bytes"] is None:
                 st.rerun()
 
     with c_h3:
-        with st.container(border=True):
-            st.markdown("#### GasBench Carbonate δ18O")
-            st.markdown(
-                '<p class="iso-demo-desc">VPDB carbonate equilibration file with preamble lines, custom '
-                "headers, multi-peak selection (Peak 5), and NBS19/NBS18 anchors.</p>",
-                unsafe_allow_html=True,
+        with st.container(border=True, height="stretch"):
+            st.markdown("#### :material/bubble_chart: GasBench carbonate δ18O")
+            st.caption(
+                "VPDB carbonate equilibration file with preamble lines, custom headers, multi-peak selection "
+                "(Peak 5), and NBS19/NBS18 anchors."
             )
-            if st.button("Load Carbonate Demo", key="hero_demo_carb", type="primary", use_container_width=True):
+            st.space("stretch")
+            if st.button("Load carbonate demo", key="hero_demo_carb", type="primary", use_container_width=True):
                 fname, dbytes, demo_recipe = build_demo_sequence_bytes("carbonate_gasbench")
                 st.session_state["data_bytes"] = dbytes
                 st.session_state["data_name"] = fname
@@ -1086,10 +903,10 @@ with tab_triage:
     n_excl = int(batch.replicates["excluded"].sum())
     n_alerts = len(batch.alerts)
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Total Injections", n_total)
-    m2.metric("Included", n_total - n_excl)
-    m3.metric("Excluded", n_excl)
-    m4.metric("Active Alerts", n_alerts)
+    m1.metric("Total injections", n_total, border=True, height="stretch")
+    m2.metric("Included", n_total - n_excl, border=True, height="stretch")
+    m3.metric("Excluded", n_excl, border=True, height="stretch")
+    m4.metric("Active alerts", n_alerts, border=True, height="stretch")
 
     with st.container(border=True):
         if batch.alerts.empty:
@@ -1553,9 +1370,9 @@ with tab_cal:
         with st.container(border=True):
             st.plotly_chart(build_calibration_figure(batch), use_container_width=True, theme="streamlit")
             k1, k2, k3 = st.columns(3)
-            k1.metric("Calibration Slope", f"{batch.strategy.slope:.5f}")
-            k2.metric("Calibration Intercept", f"{batch.strategy.intercept:.4f}")
-            k3.metric("R²", f"{batch.strategy.r_squared:.5f}")
+            k1.metric("Calibration slope", f"{batch.strategy.slope:.5f}", border=True, height="stretch")
+            k2.metric("Calibration intercept", f"{batch.strategy.intercept:.4f}", border=True, height="stretch")
+            k3.metric("R²", f"{batch.strategy.r_squared:.5f}", border=True, height="stretch")
 
             if hasattr(batch.strategy, "lack_of_fit_pvalue") and len(batch.anchors) >= 3:
                 s_yx = float(getattr(batch.strategy, "residual_std_err", 0.0))
@@ -1589,19 +1406,24 @@ with tab_res:
     else:
         rep_raw = batch.get_report(round_decimals=None)
         u1, u2, u3 = st.columns(3)
-        u1.metric("Reported Groups", len(rep_raw))
+        u1.metric("Reported groups", len(rep_raw), border=True, height="stretch")
         med_uc = (
             float(rep_raw["combined_uncertainty"].dropna().median())
             if "combined_uncertainty" in rep_raw.columns and rep_raw["combined_uncertainty"].notna().any()
             else np.nan
         )
-        u2.metric("Median u_c (k=1)", f"{med_uc:.3f} ‰" if pd.notna(med_uc) else "—")
+        u2.metric("Median u_c (k=1)", f"{med_uc:.3f} ‰" if pd.notna(med_uc) else "—", border=True, height="stretch")
         med_u_exp = (
             float(rep_raw["expanded_uncertainty"].dropna().median())
             if "expanded_uncertainty" in rep_raw.columns and rep_raw["expanded_uncertainty"].notna().any()
             else np.nan
         )
-        u3.metric("Median Expanded U (95%)", f"{med_u_exp:.3f} ‰" if pd.notna(med_u_exp) else "—")
+        u3.metric(
+            "Median expanded U (95%)",
+            f"{med_u_exp:.3f} ‰" if pd.notna(med_u_exp) else "—",
+            border=True,
+            height="stretch",
+        )
 
         with st.container(border=True):
             rep_df = batch.get_report(round_decimals=3).copy()
