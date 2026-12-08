@@ -6,6 +6,7 @@ and stlite WASM site bundling.
 
 import ast
 import io
+import json
 from pathlib import Path
 
 import numpy as np
@@ -157,6 +158,10 @@ def test_action_cues_plotly_figures_and_byte_exports() -> None:
 
     # Memory cue should recommend on water_o18 demo and stay optional on nitrogen_ea
     assert evaluate_memory_cue(batch)["status"] == "optional"
+    # Native Python ints in attrs (PyArrow/WASM JSON serialization safety)
+    json.dumps(batch.replicates.attrs)
+    assert all(type(x) is int for x in batch.replicates.attrs.get("all_raw_rows", []))
+
     fname_o, bytes_o, rec_o = build_demo_sequence_bytes("water_o18")
     batch_o = load_batch_from_bytes(bytes_o, fname_o, rec_o.get_system_config())
     assert evaluate_memory_cue(batch_o)["status"] == "recommended"
@@ -199,5 +204,6 @@ def test_streamlit_app_syntax_and_wasm_site_builder(tmp_path: Path) -> None:
     index_html = (out_site / "index.html").read_text(encoding="utf-8")
     assert dummy_wheel.name in index_html
     assert "__ISOTOOLS_WHEEL__" not in index_html
+    assert "__BUILD_ID__" not in index_html
     assert "@stlite/browser@1.13.0/build/stlite.css" in index_html
     assert "@stlite/browser@1.13.0/build/stlite.js" in index_html

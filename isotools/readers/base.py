@@ -129,17 +129,17 @@ class BaseReader(ABC):
         # 6. Track raw row metadata before peak filtering
         missing_sample_info: Dict[int, str] = {}
         if "row" in df.columns:
-            all_raw_rows = set(df["row"].dropna().unique())
+            all_raw_rows = {int(r) for r in df["row"].dropna().unique()}
             filtered_df = self.config.filter_func(df)
-            filtered_rows = set(filtered_df["row"].dropna().unique())
-            missing_rows = sorted(list(all_raw_rows - filtered_rows))
+            filtered_rows = {int(r) for r in filtered_df["row"].dropna().unique()}
+            missing_rows = sorted(all_raw_rows - filtered_rows)
             for r in missing_rows:
                 sub = df[df["row"] == r]
                 name = str(sub["sample_name"].iloc[0]) if "sample_name" in sub.columns and not sub.empty else f"Row {r}"
                 missing_sample_info[int(r)] = name
             df = filtered_df
             df.attrs["missing_sample_rows_info"] = missing_sample_info
-            df.attrs["all_raw_rows"] = sorted(list(all_raw_rows))
+            df.attrs["all_raw_rows"] = sorted(all_raw_rows)
         else:
             df = self.config.filter_func(df)
 

@@ -117,7 +117,7 @@
     <script type="module">
         import { mount } from "https://cdn.jsdelivr.net/npm/@stlite/browser@1.13.0/build/stlite.js";
 
-        const wheelUrl = new URL("./wheels/__ISOTOOLS_WHEEL__", window.location.href).href;
+        const wheelUrl = new URL("./wheels/__ISOTOOLS_WHEEL__?v=__BUILD_ID__", window.location.href).href;
 
         mount(
             {
@@ -137,10 +137,10 @@
                 ],
                 files: {
                     ".streamlit/config.toml": {
-                        url: "./.streamlit/config.toml",
+                        url: "./.streamlit/config.toml?v=__BUILD_ID__",
                     },
                     "streamlit_app.py": {
-                        url: "./streamlit_app.py",
+                        url: "./streamlit_app.py?v=__BUILD_ID__",
                     },
                 },
             },

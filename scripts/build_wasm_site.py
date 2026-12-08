@@ -3,6 +3,7 @@ Builds the static stlite (Pyodide WebAssembly) bundle for GitHub Pages deploymen
 """
 
 import argparse
+import hashlib
 import shutil
 import subprocess
 import sys
@@ -48,7 +49,17 @@ def build_site(
         streamlit_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(STREAMLIT_CONFIG, streamlit_dir / "config.toml")
 
-    html_content = TEMPLATE_HTML.read_text(encoding="utf-8").replace("__ISOTOOLS_WHEEL__", wheel_path.name)
+    hasher = hashlib.sha256()
+    for src in (STREAMLIT_APP, STREAMLIT_CONFIG, wheel_path):
+        if src.exists():
+            hasher.update(src.read_bytes())
+    build_id = hasher.hexdigest()[:12]
+
+    html_content = (
+        TEMPLATE_HTML.read_text(encoding="utf-8")
+        .replace("__ISOTOOLS_WHEEL__", wheel_path.name)
+        .replace("__BUILD_ID__", build_id)
+    )
     (output_dir / "index.html").write_text(html_content, encoding="utf-8")
     (output_dir / ".nojekyll").write_text("", encoding="utf-8")
     return output_dir
