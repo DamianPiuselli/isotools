@@ -65,6 +65,7 @@ warn_unused_ignores = true
 [[tool.mypy.overrides]]
 module = [
     "isotools.app.helpers",
+    "isotools.app.guidance",
     "isotools.app.cli",
     "isotools.profiles.*",
     "isotools.readers.*",

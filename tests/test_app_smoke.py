@@ -22,7 +22,7 @@ TAB_LABELS = [
 
 
 def test_landing_page_renders_cleanly() -> None:
-    """Workbench boots cleanly without data uploaded and exposes all three hero demo buttons."""
+    """Workbench boots cleanly without data uploaded and exposes landing dropzone, template, and demo buttons."""
     at = AppTest.from_file(APP_PATH, default_timeout=30)
     at.run()
     assert not at.exception
@@ -30,6 +30,32 @@ def test_landing_page_renders_cleanly() -> None:
     assert "isotools" in at.title[0].value
     button_keys = {b.key for b in at.button if b.key}
     assert {"hero_demo_n", "hero_demo_o", "hero_demo_carb"} <= button_keys
+    assert any("Drop your CF-IRMS sequence file" in u.label for u in at.get("file_uploader"))
+    assert len(at.get("download_button")) >= 1
+
+
+def test_guided_step_navigation_and_reset_home() -> None:
+    """Guided Previous/Next step buttons and sidebar Reset/Home operate without exceptions."""
+    at = AppTest.from_file(APP_PATH, default_timeout=30)
+    at.run()
+    at.button(key="hero_demo_n").click().run()
+    assert not at.exception
+
+    # Click Next on Tab 0 -> navigates cleanly to Tab 1
+    at.button(key="nav_next_0").click().run()
+    assert not at.exception
+    assert at.session_state["active_tab"] == TAB_LABELS[1]
+
+    # Click Previous on Tab 1 -> navigates cleanly back to Tab 0
+    at.button(key="nav_prev_1").click().run()
+    assert not at.exception
+    assert at.session_state["active_tab"] == TAB_LABELS[0]
+
+    # Click Close sequence / Home -> clears data and returns to landing page
+    at.button(key="sidebar_reset_home").click().run()
+    assert not at.exception
+    assert at.session_state["data_bytes"] is None
+    assert {"hero_demo_n", "hero_demo_o", "hero_demo_carb"} <= {b.key for b in at.button if b.key}
 
 
 @pytest.mark.parametrize("demo_key", ["hero_demo_n", "hero_demo_o", "hero_demo_carb"])
