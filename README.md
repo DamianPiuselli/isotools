@@ -118,5 +118,13 @@ Run all 5 self-contained workflows and regenerate their interactive HTML dashboa
 -   [`examples/sulfur_vcdt_workflow/`](examples/sulfur_vcdt_workflow/README.md) — Bulk $\delta^{34}\text{S}$ (`SULFUR_34S`) vs. VCDT with memory carryover, `%S`, and `WeightedLinear`.
 -   [`examples/longitudinal_qaqc_and_metrology/`](examples/longitudinal_qaqc_and_metrology/README.md) — Longitudinal `QualityControlLog` (Shewhart, Westgard, CUSUM, Nordtest), homogeneity ANOVA, outlier screening, and ISO 13528 PT scoring.
 
+## Author, Contact & Bug Reports
+
+Developed and maintained by **Damian Piuselli**.
+
+- **GitHub:** [@DamianPiuselli](https://github.com/DamianPiuselli) · [DamianPiuselli/isotools](https://github.com/DamianPiuselli/isotools)
+- **Bug Reports & Feature Requests:** [GitHub Issues](https://github.com/DamianPiuselli/isotools/issues)
+- **Email:** [damianpiuselli@gmail.com](mailto:damianpiuselli@gmail.com)
+
 ---
 *Developed for stable isotope researchers who want to move from spreadsheets to reproducible code.*

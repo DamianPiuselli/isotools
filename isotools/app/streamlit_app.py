@@ -14,11 +14,16 @@ import streamlit as st
 from PIL import Image
 
 from isotools.app.guidance import (
+    AUTHOR_EMAIL,
+    AUTHOR_NAME,
     BLANK_MODE_DESCRIPTIONS,
     DEMO_CARDS_META,
     DRIFT_MODEL_DESCRIPTIONS,
     EXPECTED_COLUMNS_GUIDE,
     FIELD_HELP,
+    GITHUB_ISSUES_URL,
+    GITHUB_PROFILE_URL,
+    GITHUB_REPO_URL,
     GLOSSARY_ENTRIES,
     STRATEGY_DESCRIPTIONS,
     WORKFLOW_STEPS,
@@ -78,12 +83,13 @@ st.set_page_config(
     page_icon=":material/science:",
     layout="wide",
     menu_items={
-        "Get Help": "https://github.com/DamianPiuselli/isotools#documentation",
-        "Report a bug": "https://github.com/DamianPiuselli/isotools/issues",
+        "Get Help": f"{GITHUB_REPO_URL}#documentation",
+        "Report a bug": GITHUB_ISSUES_URL,
         "About": (
-            "**isotools CF-IRMS Workbench** — FIRMS 3rd Ed. & ISO/IEC 17025 stable isotope scale "
-            "normalization, diagnostics, and Kragten / GUM-S1 Monte Carlo uncertainty propagation. "
-            "Runs 100% locally in Python."
+            f"**isotools CF-IRMS Workbench** — Created by **{AUTHOR_NAME}** "
+            f"([{AUTHOR_EMAIL}](mailto:{AUTHOR_EMAIL}) · [GitHub]({GITHUB_REPO_URL})).\n\n"
+            "FIRMS 3rd Ed. & ISO/IEC 17025 stable isotope scale normalization, diagnostics, "
+            "and Kragten / GUM-S1 Monte Carlo uncertainty propagation. Runs 100% locally in Python."
         ),
     },
 )
@@ -748,6 +754,14 @@ with st.sidebar:
             except Exception as exc:
                 st.error(f"Invalid Recipe TOML: {exc}")
 
+    st.divider()
+    st.caption(
+        f"Built by [{AUTHOR_NAME}]({GITHUB_PROFILE_URL}) · "
+        f"[GitHub]({GITHUB_REPO_URL}) · "
+        f"[Report a bug]({GITHUB_ISSUES_URL}) · "
+        f"[{AUTHOR_EMAIL}](mailto:{AUTHOR_EMAIL})"
+    )
+
 if st.session_state["data_bytes"] is None:
     with st.container(border=True):
         st.subheader("Zero-code CF-IRMS reduction workbench", anchor=False)
@@ -887,6 +901,13 @@ if st.session_state["data_bytes"] is None:
             "All uncertainties entered or reported here use strict 1σ (k = 1) standard uncertainties unless labeled "
             "as 95% Expanded U. Processing executes locally in your Python/WebAssembly runtime."
         )
+    st.space("small")
+    st.caption(
+        f"Created by [{AUTHOR_NAME}]({GITHUB_PROFILE_URL}) · "
+        f"[Source on GitHub]({GITHUB_REPO_URL}) · "
+        f"[Report a bug]({GITHUB_ISSUES_URL}) · "
+        f"[{AUTHOR_EMAIL}](mailto:{AUTHOR_EMAIL})"
+    )
     st.stop()
 
 

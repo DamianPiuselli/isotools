@@ -10,6 +10,12 @@ import pandas as pd
 
 from ..standards import DEFAULT_STANDARDS, scales_compatible
 
+AUTHOR_NAME: str = "Damian Piuselli"
+AUTHOR_EMAIL: str = "damianpiuselli@gmail.com"
+GITHUB_PROFILE_URL: str = "https://github.com/DamianPiuselli"
+GITHUB_REPO_URL: str = "https://github.com/DamianPiuselli/isotools"
+GITHUB_ISSUES_URL: str = "https://github.com/DamianPiuselli/isotools/issues"
+
 FIELD_HELP: Dict[str, str] = {
     # --- Sidebar ---
     "sequence_upload": (

@@ -724,6 +724,15 @@
             border-top: 1px solid var(--border-subtle);
         }
 
+        .report-footer a {
+            color: var(--primary);
+            text-decoration: none;
+        }
+
+        .report-footer a:hover {
+            text-decoration: underline;
+        }
+
         @media (max-width: 768px) {
             .container {
                 padding: 14px 12px 0 12px;
@@ -942,7 +951,11 @@
 {% block content %}{% endblock %}
 
 <footer class="report-footer">
-    Generated locally with <strong>isotools</strong> · ISO/IEC 17025 &amp; FIRMS Good Practice Guide (3rd Ed.) compliant analytical reporting.
+    Generated locally with <strong>isotools</strong> by Damian Piuselli ·
+    <a href="https://github.com/DamianPiuselli/isotools" target="_blank" rel="noopener">GitHub</a> ·
+    <a href="https://github.com/DamianPiuselli/isotools/issues" target="_blank" rel="noopener">Report a bug</a> ·
+    <a href="mailto:damianpiuselli@gmail.com">damianpiuselli@gmail.com</a> ·
+    ISO/IEC 17025 &amp; FIRMS Good Practice Guide (3rd Ed.) compliant analytical reporting.
 </footer>
 
 </div>

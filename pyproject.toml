@@ -7,7 +7,7 @@ name = "isotools"
 version = "0.1.0"
 description = "Automated processing, normalization, and uncertainty propagation of IRMS data"
 authors = [
-    {name = "DamianP"}
+    {name = "Damian Piuselli", email = "damianpiuselli@gmail.com"}
 ]
 dependencies = [
     "pandas>=1.3.0",
@@ -36,6 +36,11 @@ dev = [
 
 [project.scripts]
 isotools-app = "isotools.app.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/DamianPiuselli/isotools"
+Repository = "https://github.com/DamianPiuselli/isotools"
+Issues = "https://github.com/DamianPiuselli/isotools/issues"
 
 [dependency-groups]
 dev = [
