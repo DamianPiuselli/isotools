@@ -180,10 +180,21 @@ def test_action_cues_plotly_figures_and_byte_exports() -> None:
     assert "Results" in xl.sheet_names
     assert "Parameters" in xl.sheet_names
 
-    html_bytes = export_html_bytes(batch, offline=False, lab_name="Workbench Test Lab")
+    from isotools.metrology import propagate_monte_carlo
+
+    mc_df = propagate_monte_carlo(batch, n_trials=300, seed=42)
+    html_bytes = export_html_bytes(
+        batch,
+        offline=False,
+        lab_name="Workbench Test Lab",
+        notes="Row 13 flyer excluded",
+        mc_result=mc_df,
+    )
     html_text = html_bytes.decode("utf-8")
     assert "Workbench Test Lab" in html_text
     assert "Soil_Forest_01" in html_text
+    assert "Row 13 flyer excluded" in html_text
+    assert "GUM-S1 Monte Carlo Verification" in html_text
 
 
 def test_streamlit_app_syntax_and_wasm_site_builder(tmp_path: Path) -> None:

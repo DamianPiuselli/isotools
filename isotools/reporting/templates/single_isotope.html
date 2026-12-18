@@ -2,119 +2,189 @@
 
 {% block title %}Isotools Report - {{ system_name }}{% endblock %}
 
+{% block nav_links %}
+<a class="nav-link" href="#overview">Overview</a>
+<a class="nav-link" href="#lineage">Lineage</a>
+<a class="nav-link" href="#plots">Plots</a>
+<a class="nav-link" href="#results">Results</a>
+<a class="nav-link" href="#qaqc">QA/QC</a>
+<a class="nav-link" href="#uncertainty">Uncertainty</a>
+{% if replicates_table_html %}<a class="nav-link" href="#replicates">Replicates</a>{% endif %}
+{% endblock %}
+
 {% block content %}
-<details class="section" open>
-    <summary style="cursor: pointer; user-select: none; font-size: 1.3rem; font-weight: 700; color: #1e293b; border-bottom: 2px solid var(--bg); padding-bottom: 12px; margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center;">
-        <span>📋 Processing Decisions & Data Lineage Audit</span>
+
+<!-- Executive KPI Summary Strip -->
+<div class="kpi-grid">
+    <div class="kpi-card" title="Valid injections included out of total post-filter injections.">
+        <div class="kpi-label">Injections</div>
+        <div class="kpi-value">{{ n_valid_injections }} / {{ n_total_injections }}</div>
+        <div class="kpi-sub">{{ n_excluded_injections }} excluded</div>
+    </div>
+    <div class="kpi-card" title="Active diagnostic alerts on included injections.">
+        <div class="kpi-label">Active Alerts</div>
+        <div class="kpi-value">{{ n_alerts }}</div>
+        <div class="kpi-sub">{% if n_alerts == 0 %}All checks clear{% else %}Review diagnostics above{% endif %}</div>
+    </div>
+    <div class="kpi-card" title="Calibration regression fit R² and selected model.">
+        <div class="kpi-label">Calibration R²</div>
+        <div class="kpi-value">{% if strategy_r2 is not none %}{{ "%.4f"|format(strategy_r2) }}{% else %}—{% endif %}</div>
+        <div class="kpi-sub">{{ strategy_name }}{% if strategy_slope is not none %} · m={{ "%.4f"|format(strategy_slope) }}{% endif %}</div>
+    </div>
+    <div class="kpi-card" title="Control standards passing |E_n| ≤ 1.0.">
+        <div class="kpi-label">QA/QC Controls</div>
+        <div class="kpi-value">{% if qaqc_total > 0 %}{{ qaqc_passed }} / {{ qaqc_total }}{% else %}—{% endif %}</div>
+        <div class="kpi-sub">{% if qaqc_total > 0 %}|E_n| ≤ 1.0 passed{% else %}None configured{% endif %}</div>
+    </div>
+    <div class="kpi-card" title="Median combined standard uncertainty u_c (1σ, k=1).">
+        <div class="kpi-label">Median u_c (k=1)</div>
+        <div class="kpi-value">{% if median_uc is not none %}{{ "%.3f ‰"|format(median_uc) }}{% else %}—{% endif %}</div>
+        <div class="kpi-sub">{{ n_reported_groups }} reported group(s)</div>
+    </div>
+    <div class="kpi-card" title="Median 95% expanded uncertainty U = k × u_c.">
+        <div class="kpi-label">Median Expanded U</div>
+        <div class="kpi-value">{% if median_u_exp is not none %}{{ "%.3f ‰"|format(median_u_exp) }}{% else %}—{% endif %}</div>
+        <div class="kpi-sub">95% Welch-Satterthwaite</div>
+    </div>
+</div>
+
+{% if notes %}
+<div class="notes-card">
+    <h3>
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="16" y1="13" x2="8" y2="13"></line>
+            <line x1="16" y1="17" x2="8" y2="17"></line>
+        </svg>
+        Analyst Audit Notes
+    </h3>
+    <p>{{ notes }}</p>
+</div>
+{% endif %}
+
+<!-- Processing Decisions & Data Lineage Audit -->
+<details class="section" id="lineage" open>
+    <summary class="section-summary">
+        <span class="section-title-wrap">
+            <svg class="icon icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M9 11l3 3L22 4"></path>
+                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+            </svg>
+            <span>Processing Decisions &amp; Data Lineage Audit</span>
+        </span>
         {% if is_processed %}
             <span class="badge badge-success">Audit Complete</span>
         {% else %}
-            <span class="badge badge-danger">Pending Processing</span>
+            <span class="badge badge-warning">Pending Processing</span>
         {% endif %}
     </summary>
-    
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; margin-top: 15px;">
+
+    <div class="lineage-grid">
         <!-- Stage 1: Exclusions & Memory -->
-        <div style="background: #f8fafc; padding: 18px; border-radius: 10px; border: 1px solid #e2e8f0;">
-            <h3 style="margin-top: 0; font-size: 1.05rem; color: #1e293b;">1. Exclusions & Carryover</h3>
-            <p style="margin: 6px 0; font-size: 0.9rem;"><strong>Excluded Rows:</strong> {{ excluded_rows if excluded_rows else "None" }}</p>
-            <p style="margin: 6px 0; font-size: 0.85rem;"><strong>Memory Correction:</strong>
+        <div class="lineage-card">
+            <h3>1. Exclusions &amp; Carryover</h3>
+            <p><strong>Excluded Rows:</strong> {{ excluded_rows if excluded_rows else "None" }}</p>
+            <p><strong>Memory Correction:</strong>
                 {% if memory_correction_applied %}
                     <span class="badge badge-success">Applied</span>
                 {% else %}
-                    <span class="badge badge-danger">Not Applied</span>
+                    <span class="badge badge-neutral">Not Applied</span>
                 {% endif %}
             </p>
             {% if memory_correction_applied and memory_info %}
-            <p style="margin: 2px 0; font-size: 0.82rem; color: #475569;">• <strong>Coefficients:</strong> {{ memory_info.coefficients }}</p>
-            <p style="margin: 2px 0; font-size: 0.82rem; color: #475569;">• <strong>Source:</strong> {{ memory_info.source }}</p>
+            <p class="lineage-detail">• <strong>Coefficients:</strong> {{ memory_info.coefficients }}</p>
+            <p class="lineage-detail">• <strong>Source:</strong> {{ memory_info.source }}</p>
             {% endif %}
         </div>
 
         <!-- Stage 2: Blank Correction -->
-        <div style="background: #f8fafc; padding: 18px; border-radius: 10px; border: 1px solid #e2e8f0;">
-            <h3 style="margin-top: 0; font-size: 1.05rem; color: #1e293b;">2. Mass-Balance Blank Correction</h3>
-            <p style="margin: 6px 0; font-size: 0.9rem;"><strong>Status:</strong> 
+        <div class="lineage-card">
+            <h3>2. Mass-Balance Blank Correction</h3>
+            <p><strong>Status:</strong>
                 {% if blank_correction_applied %}
                     <span class="badge badge-success">Applied</span>
                 {% else %}
-                    <span class="badge badge-danger">Not Applied</span>
+                    <span class="badge badge-neutral">Not Applied</span>
                 {% endif %}
             </p>
             {% if blank_correction_applied and blank_info %}
-            <p style="margin: 4px 0; font-size: 0.85rem;"><strong>Blank Identifier:</strong> {{ blank_info.identifier }}</p>
+            <p><strong>Blank Identifier:</strong> {{ blank_info.identifier }}</p>
             {% if blank_method == "indirect_varying_mass" %}
-            <p style="margin: 4px 0; font-size: 0.85rem;"><strong>Method:</strong> Indirect (Varying-Mass Regression)</p>
+            <p><strong>Method:</strong> Indirect (Varying-Mass Regression)</p>
             {% endif %}
-            <p style="margin: 4px 0; font-size: 0.85rem;"><strong>Mean Area:</strong> {{ "%.3f"|format(blank_info.mean_area) }} ± {{ "%.3f"|format(blank_info.std_area) }}</p>
-            <p style="margin: 4px 0; font-size: 0.85rem;"><strong>Mean Delta:</strong> {{ "%.3f"|format(blank_info.mean_delta) }} ± {{ "%.3f"|format(blank_info.std_delta) }} ‰</p>
+            <p><strong>Mean Area:</strong> {{ "%.3f"|format(blank_info.mean_area) }} ± {{ "%.3f"|format(blank_info.std_area) }}</p>
+            <p><strong>Mean Delta:</strong> {{ "%.3f"|format(blank_info.mean_delta) }} ± {{ "%.3f"|format(blank_info.std_delta) }} ‰</p>
             {% endif %}
         </div>
 
         <!-- Stage 3: Linearity & Drift Correction -->
-        <div style="background: #f8fafc; padding: 18px; border-radius: 10px; border: 1px solid #e2e8f0;">
-            <h3 style="margin-top: 0; font-size: 1.05rem; color: #1e293b;">3. Linearity & Drift Correction</h3>
+        <div class="lineage-card">
+            <h3>3. Linearity &amp; Drift Correction</h3>
 
-            <p style="margin: 4px 0; font-size: 0.85rem;"><strong>Linearity Correction:</strong> 
+            <p><strong>Linearity Correction:</strong>
                 {% if linearity_correction_applied %}
                     <span class="badge badge-success">Applied</span> ({{ linearity_substance_used }})
                 {% else %}
-                    <span class="badge badge-danger">Not Applied</span>
+                    <span class="badge badge-neutral">Not Applied</span>
                 {% endif %}
             </p>
             {% if linearity_correction_applied and linearity_slope is not none %}
-            <p style="margin: 2px 0 2px 10px; font-size: 0.82rem; color: #475569;">• <strong>Slope:</strong> {{ "%.5f"|format(linearity_slope) }} ‰/unit</p>
-            <p style="margin: 2px 0 2px 10px; font-size: 0.82rem; color: #475569;">• <strong>Source:</strong> {{ linearity_source }}</p>
+            <p class="lineage-detail">• <strong>Slope:</strong> {{ "%.5f"|format(linearity_slope) }} ‰/unit</p>
+            <p class="lineage-detail">• <strong>Source:</strong> {{ linearity_source }}</p>
             {% if linearity_ci95 is not none %}
-            <p style="margin: 2px 0 2px 10px; font-size: 0.82rem; color: #475569;">• <strong>95% CI:</strong> [{{ "%.5f"|format(linearity_slope - linearity_ci95) }}, {{ "%.5f"|format(linearity_slope + linearity_ci95) }}]</p>
+            <p class="lineage-detail">• <strong>95% CI:</strong> [{{ "%.5f"|format(linearity_slope - linearity_ci95) }}, {{ "%.5f"|format(linearity_slope + linearity_ci95) }}]</p>
             {% endif %}
             {% if linearity_p_value is not none %}
-            <p style="margin: 2px 0 2px 10px; font-size: 0.82rem; color: #475569;">• <strong>p-value:</strong> {{ "%.4f"|format(linearity_p_value) if linearity_p_value >= 0.0001 else "< 0.0001" }}</p>
+            <p class="lineage-detail">• <strong>p-value:</strong> {{ "%.4f"|format(linearity_p_value) if linearity_p_value >= 0.0001 else "< 0.0001" }}</p>
             {% endif %}
-            <p style="margin: 2px 0 2px 10px; font-size: 0.82rem; color: #475569;">• <strong>Ref Area (A<sub>ref</sub>):</strong> {{ "%.2f"|format(linearity_area_ref) }}</p>
+            <p class="lineage-detail">• <strong>Ref Area (A<sub>ref</sub>):</strong> {{ "%.2f"|format(linearity_area_ref) }}</p>
             {% endif %}
 
-            <p style="margin: 10px 0 4px 0; font-size: 0.85rem;"><strong>Drift Correction:</strong> 
+            <p style="margin-top: 10px;"><strong>Drift Correction:</strong>
                 {% if drift_correction_applied %}
                     <span class="badge badge-success">Applied</span> ({{ drift_monitor_used }})
                 {% else %}
-                    <span class="badge badge-danger">Not Applied</span>
+                    <span class="badge badge-neutral">Not Applied</span>
                 {% endif %}
             </p>
             {% if drift_correction_applied and drift_info and drift_info.method == "quadratic" %}
-            <p style="margin: 2px 0 2px 10px; font-size: 0.82rem; color: #475569;">• <strong>Method:</strong> Quadratic Polynomial (c₁={{ "%.4f"|format(drift_info.c1) }}, c₂={{ "%.5f"|format(drift_info.c2) }})</p>
+            <p class="lineage-detail">• <strong>Method:</strong> Quadratic Polynomial (c₁={{ "%.4f"|format(drift_info.c1) }}, c₂={{ "%.5f"|format(drift_info.c2) }})</p>
             {% elif drift_correction_applied and drift_info and drift_info.method == "bracketing" %}
-            <p style="margin: 2px 0 2px 10px; font-size: 0.82rem; color: #475569;">• <strong>Method:</strong> Piecewise Bracketing ({{ drift_info.block_rows|length }} monitor blocks)</p>
+            <p class="lineage-detail">• <strong>Method:</strong> Piecewise Bracketing ({{ drift_info.block_rows|length }} monitor blocks)</p>
             {% elif drift_correction_applied and drift_slope is not none %}
-            <p style="margin: 2px 0 2px 10px; font-size: 0.82rem; color: #475569;">• <strong>Slope:</strong> {{ "%.4f"|format(drift_slope) }} ‰/row</p>
+            <p class="lineage-detail">• <strong>Slope:</strong> {{ "%.4f"|format(drift_slope) }} ‰/row</p>
             {% if drift_ci95 is not none %}
-            <p style="margin: 2px 0 2px 10px; font-size: 0.82rem; color: #475569;">• <strong>95% CI:</strong> [{{ "%.4f"|format(drift_slope - drift_ci95) }}, {{ "%.4f"|format(drift_slope + drift_ci95) }}]</p>
+            <p class="lineage-detail">• <strong>95% CI:</strong> [{{ "%.4f"|format(drift_slope - drift_ci95) }}, {{ "%.4f"|format(drift_slope + drift_ci95) }}]</p>
             {% endif %}
             {% if drift_p_value is not none %}
-            <p style="margin: 2px 0 2px 10px; font-size: 0.82rem; color: #475569;">• <strong>p-value:</strong> {{ "%.4f"|format(drift_p_value) if drift_p_value >= 0.0001 else "< 0.0001" }}</p>
+            <p class="lineage-detail">• <strong>p-value:</strong> {{ "%.4f"|format(drift_p_value) if drift_p_value >= 0.0001 else "< 0.0001" }}</p>
             {% endif %}
             {% endif %}
         </div>
 
         <!-- Stage 4: Calibration Strategy -->
-        <div style="background: #f8fafc; padding: 18px; border-radius: 10px; border: 1px solid #e2e8f0;">
-            <h3 style="margin-top: 0; font-size: 1.05rem; color: #1e293b;">4. Isotopic Scale Normalization</h3>
-            <p style="margin: 4px 0; font-size: 0.85rem;"><strong>Strategy:</strong> {{ strategy_name }}</p>
-            <p style="margin: 4px 0; font-size: 0.85rem;"><strong>Anchors:</strong> {{ anchors }}</p>
+        <div class="lineage-card">
+            <h3>4. Isotopic Scale Normalization</h3>
+            <p><strong>Strategy:</strong> {{ strategy_name }}</p>
+            <p><strong>Anchors:</strong> {{ anchors }}</p>
             {% if strategy_slope is not none %}
-            <p style="margin: 4px 0; font-size: 0.85rem;"><strong>Equation:</strong> Measured = {{ "%.4f"|format(strategy_slope) }} × True + {{ "%.4f"|format(strategy_intercept) }}</p>
-            <p style="margin: 4px 0; font-size: 0.85rem;"><strong>R²:</strong> {{ "%.4f"|format(strategy_r2) }}</p>
+            <p><strong>Equation:</strong> Measured = {{ "%.4f"|format(strategy_slope) }} × True + {{ "%.4f"|format(strategy_intercept) }}</p>
+            <p><strong>R²:</strong> {{ "%.5f"|format(strategy_r2) }}</p>
+            {% endif %}
+            {% if lack_of_fit_pvalue is not none %}
+            <p class="lineage-detail">• <strong>Lack-of-Fit (K ≥ 3):</strong> s<sub>y/x</sub> = {{ "%.4f"|format(lack_of_fit_s_yx) }} ‰, χ²<sub>red</sub> = {{ "%.3f"|format(lack_of_fit_red_chi2) }}, p = {{ "%.4g"|format(lack_of_fit_pvalue) }}</p>
             {% endif %}
             {% if elemental_calibration_applied and elemental_info %}
-            <p style="margin: 6px 0 2px 0; font-size: 0.85rem;"><strong>Elemental Calibration:</strong> <span class="badge badge-success">%{{ elemental_info.element_symbol }} Applied</span></p>
+            <p style="margin-top: 6px;"><strong>Elemental Calibration:</strong> <span class="badge badge-success">%{{ elemental_info.element_symbol }} Applied</span></p>
             {% endif %}
         </div>
 
         <!-- Stage 5: Uncertainty Budget -->
-        <div style="background: #f8fafc; padding: 18px; border-radius: 10px; border: 1px solid #e2e8f0;">
-            <h3 style="margin-top: 0; font-size: 1.05rem; color: #1e293b;">5. ISO 17025 Uncertainty Budget</h3>
-            <p style="margin: 4px 0; font-size: 0.85rem;"><strong>Evaluation Model:</strong> Numerical Kragten Differentiation</p>
-            <p style="margin: 4px 0; font-size: 0.85rem;"><strong>Uncertainty Basis:</strong> 
+        <div class="lineage-card">
+            <h3>5. ISO 17025 Uncertainty Budget</h3>
+            <p><strong>Evaluation Model:</strong> Joint Kragten Differentiation</p>
+            <p><strong>Uncertainty Basis:</strong>
                 {% if use_method_precision %}
                     Instrumental / Method Precision
                 {% else %}
@@ -122,26 +192,48 @@
                 {% endif %}
             </p>
             {% if use_method_precision %}
-            <p style="margin: 2px 0 2px 10px; font-size: 0.82rem; color: #475569;">• <strong>Instrumental Precision (1-σ):</strong> {{ method_precision }} ‰</p>
-            <p style="margin: 2px 0 2px 10px; font-size: 0.82rem; color: #475569;">• <strong>Calculation:</strong> u = σ<sub>inst</sub> / √n</p>
+            <p class="lineage-detail">• <strong>Instrumental Precision (1σ):</strong> {{ method_precision }} ‰</p>
+            <p class="lineage-detail">• <strong>Calculation:</strong> u = σ<sub>inst</sub> / √n</p>
             {% else %}
-            <p style="margin: 2px 0 2px 10px; font-size: 0.82rem; color: #475569;">• <strong>Sample Repeatability (SEM):</strong> Standard Error of Sample Replicates (u = s / √n)</p>
-            <p style="margin: 2px 0 2px 10px; font-size: 0.82rem; color: #475569;">• <strong>Instrumental Precision (1-σ):</strong> {{ method_precision }} ‰ (used if n = 1)</p>
+            <p class="lineage-detail">• <strong>Sample Repeatability (SEM):</strong> max(s / √n, σ<sub>inst</sub> / √n)</p>
+            <p class="lineage-detail">• <strong>Instrumental Precision (1σ):</strong> {{ method_precision }} ‰ (floor / n = 1 fallback)</p>
             {% endif %}
         </div>
-
     </div>
+
+    {% if standards_table_html %}
+    <details style="margin-top: 18px;">
+        <summary style="cursor: pointer; font-weight: 600; font-size: 0.92rem; color: var(--primary);">
+            Registered Reference Materials Traceability Table
+        </summary>
+        <div class="table-container" style="margin-top: 10px;">
+            {{ standards_table_html | safe }}
+        </div>
+    </details>
+    {% endif %}
 </details>
 
-<div class="grid-2">
+<!-- Diagnostic & Calibration Plots -->
+<div class="grid-2" id="plots">
+    {% if triage_plot_html %}
+    <div class="section">
+        <h2>
+            <span>Signal Intensity Triage</span>
+            <span class="badge badge-info">{{ n_valid_injections }}/{{ n_total_injections }} valid</span>
+        </h2>
+        <div class="plot-container">{{ triage_plot_html | safe }}</div>
+        <p class="section-caption">Guide lines mark the valid run median (solid) and 0.5× / 2.0× bounds (dotted) for screening partial drops or double drops.</p>
+    </div>
+    {% endif %}
+
     {% if drift_monitors_set %}
     <div class="section">
         <h2>
-            Analytical Drift Analysis
+            <span>Analytical Drift Analysis</span>
             {% if drift_correction_applied %}
                 <span class="badge badge-success">Drift Correction Applied</span>
             {% else %}
-                <span class="badge badge-danger">No Drift Correction Applied</span>
+                <span class="badge badge-neutral">No Drift Correction Applied</span>
             {% endif %}
         </h2>
         <div class="plot-container">{{ drift_plot_html | safe }}</div>
@@ -151,7 +243,7 @@
     {% if linearity_correction_applied %}
     <div class="section">
         <h2>
-            Mass / Intensity Linearity Dependence
+            <span>Mass / Intensity Linearity Dependence</span>
             <span class="badge badge-success">Linearity Correction Applied</span>
         </h2>
         <div class="plot-container">{{ linearity_plot_html | safe }}</div>
@@ -159,38 +251,192 @@
     {% endif %}
 
     <div class="section">
-        <h2>Calibration Curve</h2>
+        <h2>
+            <span>Calibration Curve</span>
+            <span class="badge badge-info">{{ strategy_name }}</span>
+        </h2>
         <div class="plot-container">{{ cal_plot_html | safe }}</div>
     </div>
 </div>
 
-<div class="section">
-    <h2>Processed Results</h2>
+<!-- Processed Results -->
+<div class="section" id="results">
+    <h2>
+        <span class="section-title-wrap">
+            <svg class="icon icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                <line x1="3" y1="9" x2="21" y2="9"></line>
+                <line x1="9" y1="21" x2="9" y2="9"></line>
+            </svg>
+            <span>Processed Results</span>
+        </span>
+        {% if scale_name %}<span class="badge badge-info">Scale: {{ scale_name }}</span>{% endif %}
+    </h2>
+    {% if is_processed %}
+    <div class="table-toolbar">
+        <input type="search" class="table-search" data-target="results" placeholder="Filter samples…" aria-label="Filter processed results table">
+        <button type="button" class="btn-csv" data-target="results" data-filename="isotools_results_{{ target_column }}.csv">
+            Export CSV
+        </button>
+    </div>
+    {% endif %}
     <div class="table-container">
         {{ results_table_html | safe }}
     </div>
+    {% if is_processed %}
+    <p class="section-caption">
+        Combined uncertainties <em>u<sub>c</sub></em> are reported at <em>k = 1</em> (1σ). Expanded uncertainties <em>U = k × u<sub>c</sub></em> reflect ~95% coverage via Welch-Satterthwaite effective degrees of freedom (<em>ν<sub>eff</sub></em>).
+    </p>
+    {% endif %}
 </div>
 
-<div class="section">
-    <h2>Quality Control (QA/QC) Summary</h2>
+<!-- Quality Control (QA/QC) Summary -->
+<div class="section" id="qaqc">
+    <h2>
+        <span class="section-title-wrap">
+            <svg class="icon icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                <polyline points="9 12 11 14 15 10"></polyline>
+            </svg>
+            <span>Quality Control (QA/QC) Summary</span>
+        </span>
+        {% if qaqc_table_html and qaqc_total > 0 %}
+            {% if qaqc_passed == qaqc_total %}
+                <span class="badge badge-success">{{ qaqc_passed }}/{{ qaqc_total }} Passed (|E_n| ≤ 1.0)</span>
+            {% else %}
+                <span class="badge badge-danger">{{ qaqc_passed }}/{{ qaqc_total }} Passed (|E_n| ≤ 1.0)</span>
+            {% endif %}
+        {% endif %}
+    </h2>
     {% if qaqc_table_html %}
         <div class="table-container">
             {{ qaqc_table_html | safe }}
         </div>
+        <p class="section-caption">
+            Trueness is evaluated per ISO Guide 33 using |E<sub>n</sub>| = |Bias| / (2 × √(u<sub>c</sub>² + u<sub>cert</sub>²)). Values ≤ 1.0 pass within 95% combined uncertainty.
+        </p>
     {% else %}
-        <p style="color: var(--text-muted); font-style: italic;">No Quality Control standards (trueness monitors) were registered in this analytical run.</p>
+        <p style="color: var(--text-muted); font-style: italic; margin: 0;">No Quality Control standards (trueness monitors) were registered in this analytical run.</p>
     {% endif %}
 </div>
 
-{% if budget_table_html %}
-<details class="section">
-    <summary style="cursor: pointer; user-select: none; font-size: 1.3rem; font-weight: 700; color: #1e293b; display: flex; justify-content: space-between; align-items: center;">
-        <span>📊 Detailed Uncertainty Budget (% Variance Contribution)</span>
+<!-- Uncertainty Budget -->
+{% if budget_table_html or budget_plot_html or mc_section %}
+<div class="section" id="uncertainty">
+    <h2>
+        <span class="section-title-wrap">
+            <svg class="icon icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <line x1="18" y1="20" x2="18" y2="10"></line>
+                <line x1="12" y1="20" x2="12" y2="4"></line>
+                <line x1="6" y1="20" x2="6" y2="14"></line>
+            </svg>
+            <span>Detailed Uncertainty Budget (% Variance Contribution)</span>
+        </span>
         <span class="badge badge-success">Kragten Decomposition</span>
+    </h2>
+    {% if budget_plot_html %}
+    <div class="plot-container">{{ budget_plot_html | safe }}</div>
+    {% endif %}
+    {% if budget_table_html %}
+    <details style="margin-top: 16px;" {% if not budget_plot_html %}open{% endif %}>
+        <summary style="cursor: pointer; font-weight: 600; font-size: 0.92rem; color: var(--primary);">
+            Numerical Variance Contribution Table
+        </summary>
+        <div class="table-container" style="margin-top: 10px;">
+            {{ budget_table_html | safe }}
+        </div>
+    </details>
+    {% endif %}
+
+    {% if mc_section %}
+    <div style="margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-subtle);">
+        <h3 style="margin: 0 0 8px 0; font-size: 1rem;">GUM-S1 Monte Carlo Verification</h3>
+        {% if mc_section.agreement %}
+        <p class="section-caption" style="margin: 0 0 10px 0;">
+            Agreement vs. Kragten <em>u<sub>c</sub></em> across {{ mc_section.agreement.n_groups }} group(s): median |Δu<sub>c</sub>| = {{ "%.4f"|format(mc_section.agreement.median_abs_diff) }} ‰, max |Δu<sub>c</sub>| = {{ "%.4f"|format(mc_section.agreement.max_abs_diff) }} ‰ ({{ "%.2f"|format(mc_section.agreement.max_rel_pct) }}% max relative difference).
+        </p>
+        {% endif %}
+        <div class="table-container">
+            {{ mc_section.table_html | safe }}
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endif %}
+
+<!-- Optional Homogeneity ANOVA -->
+{% if homogeneity_ctx %}
+<div class="section">
+    <h2>
+        <span>ISO 13528 / Guide 35 Homogeneity Assessment</span>
+        {% if homogeneity_ctx.is_sufficiently_homogeneous is sameas true %}
+            <span class="badge badge-success">Sufficiently Homogeneous</span>
+        {% elif homogeneity_ctx.is_sufficiently_homogeneous is sameas false %}
+            <span class="badge badge-danger">Inhomogeneous</span>
+        {% endif %}
+    </h2>
+    <div class="kpi-grid" style="margin-bottom: 0;">
+        <div class="kpi-card">
+            <div class="kpi-label">Units × Replicates</div>
+            <div class="kpi-value">{{ homogeneity_ctx.n_units }} × {{ "%.1f"|format(homogeneity_ctx.n_replicates) }}</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-label">Grand Mean</div>
+            <div class="kpi-value">{{ "%.3f ‰"|format(homogeneity_ctx.grand_mean) }}</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-label">s_within / s_between</div>
+            <div class="kpi-value">{{ "%.4f"|format(homogeneity_ctx.s_within) }} / {{ "%.4f"|format(homogeneity_ctx.s_between) }}</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-label">u_bb (1σ)</div>
+            <div class="kpi-value">{{ "%.4f ‰"|format(homogeneity_ctx.u_bb) }}</div>
+            <div class="kpi-sub">F = {{ "%.3f"|format(homogeneity_ctx.f_statistic) }} (p = {{ "%.4g"|format(homogeneity_ctx.f_pvalue) }})</div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Optional Proficiency Testing (PT) Scores -->
+{% if pt_scores_table_html %}
+<div class="section">
+    <h2>
+        <span>ISO 13528 Proficiency Testing (PT) Scores</span>
+        <span class="badge badge-info">z · z' · ζ · E_n</span>
+    </h2>
+    <div class="table-container">
+        {{ pt_scores_table_html | safe }}
+    </div>
+</div>
+{% endif %}
+
+<!-- Replicates & Exclusions Audit Log -->
+{% if replicates_table_html %}
+<details class="section" id="replicates">
+    <summary class="section-summary">
+        <span class="section-title-wrap">
+            <svg class="icon icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <line x1="8" y1="6" x2="21" y2="6"></line>
+                <line x1="8" y1="12" x2="21" y2="12"></line>
+                <line x1="8" y1="18" x2="21" y2="18"></line>
+                <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                <line x1="3" y1="18" x2="3.01" y2="18"></line>
+            </svg>
+            <span>Replicates &amp; Exclusions Audit Log</span>
+        </span>
+        <span class="badge badge-neutral">{{ n_total_injections }} rows</span>
     </summary>
-    <div class="table-container" style="margin-top: 15px;">
-        {{ budget_table_html | safe }}
+    <div class="table-toolbar">
+        <input type="search" class="table-search" data-target="replicates" placeholder="Filter injections…" aria-label="Filter replicates audit table">
+        <button type="button" class="btn-csv" data-target="replicates" data-filename="isotools_replicates_{{ target_column }}.csv">
+            Export CSV
+        </button>
+    </div>
+    <div class="table-container">
+        {{ replicates_table_html | safe }}
     </div>
 </details>
 {% endif %}
+
 {% endblock %}

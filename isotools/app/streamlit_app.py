@@ -146,6 +146,8 @@ def _cached_export_html(
     offline: bool,
     lab_name: str,
     include_logo: bool,
+    notes: Optional[str] = None,
+    _mc_result: Optional[pd.DataFrame] = None,
 ) -> bytes:
     del cache_key
     return export_html_bytes(
@@ -153,6 +155,8 @@ def _cached_export_html(
         offline=offline,
         lab_name=lab_name,
         include_default_logo=include_logo,
+        notes=notes,
+        mc_result=_mc_result,
     )
 
 
@@ -2584,14 +2588,19 @@ if tab_export.open:
 
                 if processed_ok:
                     lab_label = active_profile.name if active_profile else st.session_state["profile_lab_name"]
+                    mc_df_cur = st.session_state.get("mc_result")
+                    mc_sig = str(mc_df_cur.to_dict()) if mc_df_cur is not None else ""
+                    html_cache_key = f"{export_cache_key}|{hashlib.sha256(mc_sig.encode('utf-8')).hexdigest()[:16]}"
                     with st.spinner("Preparing ISO 17025 Excel & HTML downloads..."):
                         xl_bytes = _cached_export_excel(export_cache_key, batch)
                         html_bytes = _cached_export_html(
-                            export_cache_key,
+                            html_cache_key,
                             batch,
                             offline=offline_html,
                             lab_name=lab_label,
                             include_logo=include_logo,
+                            notes=recipe.notes.strip() or None,
+                            _mc_result=mc_df_cur,
                         )
                     with c_e2:
                         st.download_button(

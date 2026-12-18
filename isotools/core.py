@@ -1427,6 +1427,10 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
         offline: bool = False,
         lab_name: Optional[str] = None,
         logo_path: Optional[str] = None,
+        notes: Optional[str] = None,
+        mc_result: Optional[pd.DataFrame] = None,
+        homogeneity_result: Optional[Any] = None,
+        pt_scores: Optional[pd.DataFrame] = None,
     ):
         """
         Exports the results, diagnostics, and interactive plots to a standalone HTML file.
@@ -1439,4 +1443,8 @@ class Batch:  # pylint: disable=too-many-instance-attributes,too-many-public-met
             offline=offline,
             lab_name=resolved_lab_name,
             logo_path=resolved_logo_path,
+            notes=notes,
+            mc_result=mc_result,
+            homogeneity_result=homogeneity_result,
+            pt_scores=pt_scores,
         )

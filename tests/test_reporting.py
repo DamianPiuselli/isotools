@@ -476,3 +476,82 @@ def test_v1_excel_and_html_reporting_new_stages_homogeneity_pt_and_profile(tmp_p
     plt.close("all")
     assert "Quadratic Fit" in html_text
     assert "Bracketing" in brack_html_path.read_text(encoding="utf-8")
+
+
+def test_modern_html_report_sections_notes_mc_homogeneity_pt(tmp_path):
+    """Verify modernized single & dual HTML reports include KPI cards, signal triage, budget chart, notes, MC, homogeneity, and PT."""
+    from isotools.metrology import propagate_monte_carlo
+
+    rows = [
+        {"row": 1, "sample_name": "USGS40", "peak_nr": 2, "d15n": -4.52, "area_28": 15.0, "amp_28": 1500.0},
+        {"row": 2, "sample_name": "USGS40", "peak_nr": 2, "d15n": -4.50, "area_28": 15.2, "amp_28": 1520.0},
+        {"row": 3, "sample_name": "USGS41a", "peak_nr": 2, "d15n": 47.55, "area_28": 15.1, "amp_28": 1510.0},
+        {"row": 4, "sample_name": "USGS41a", "peak_nr": 2, "d15n": 47.53, "area_28": 15.0, "amp_28": 1505.0},
+        {"row": 5, "sample_name": "IAEA-600", "peak_nr": 2, "d15n": 1.02, "area_28": 15.0, "amp_28": 1500.0},
+        {"row": 6, "sample_name": "Sample_X", "peak_nr": 2, "d15n": 8.40, "area_28": 14.8, "amp_28": 1480.0},
+        {"row": 7, "sample_name": "Sample_X", "peak_nr": 2, "d15n": 8.46, "area_28": 14.9, "amp_28": 1490.0},
+        {"row": 8, "sample_name": "Sample_Bad", "peak_nr": 2, "d15n": 99.0, "area_28": 2.0, "amp_28": 200.0},
+    ]
+    batch = Batch.from_dataframe(pd.DataFrame(rows), NITROGEN)
+    batch.exclude_rows([8])
+    batch.set_anchors(["USGS40", "USGS41a"])
+    batch.set_controls(["IAEA-600"])
+    batch.process(TwoPointLinear())
+
+    mc_df = propagate_monte_carlo(batch, n_trials=400, seed=42)
+    hom = test_homogeneity_anova([[8.4, 8.5], [8.3, 8.4], [8.4, 8.4]], sigma_pt=0.2)
+    pt_df = evaluate_pt_table(batch.get_qaqc(round_decimals=None), sigma_pt=0.2)
+
+    out_html = tmp_path / "modern_single.html"
+    batch.save_html_report(
+        str(out_html),
+        offline=True,
+        lab_name="Modern Metrology Lab",
+        notes="Row 8 partial injection excluded.",
+        mc_result=mc_df,
+        homogeneity_result=hom,
+        pt_scores=pt_df,
+    )
+    txt = out_html.read_text(encoding="utf-8")
+
+    assert '<script src="https://cdn.plot.ly/' not in txt
+    assert "fonts.googleapis.com" not in txt
+    assert "theme-toggle-btn" in txt
+    assert "@media print" in txt
+    assert "Signal Intensity Triage" in txt
+    assert "Uncertainty Variance Contribution" in txt
+    assert "Registered Reference Materials Traceability Table" in txt
+    assert "Replicates &amp; Exclusions Audit Log" in txt
+    assert "Analyst Audit Notes" in txt
+    assert "Row 8 partial injection excluded." in txt
+    assert "GUM-S1 Monte Carlo Verification" in txt
+    assert "ISO 13528 / Guide 35 Homogeneity Assessment" in txt
+    assert "ISO 13528 Proficiency Testing (PT) Scores" in txt
+    assert "Export CSV" in txt
+    assert "Sample_Bad" in txt  # Included in Replicates audit log
+
+    # Dual report also includes KPI strip, QA/QC pass badge, notes, and dual uncertainty budgets
+    df_c = pd.DataFrame(
+        [
+            {"row": 1, "sample_name": "USGS40", "peak_nr": 3, "d13c": -26.39, "amp_44": 1500.0},
+            {"row": 2, "sample_name": "USGS41a", "peak_nr": 3, "d13c": 36.55, "amp_44": 1500.0},
+            {"row": 3, "sample_name": "Sample_X", "peak_nr": 3, "d13c": -21.50, "amp_44": 1500.0},
+        ]
+    )
+    batch_c = Batch.from_dataframe(df_c, CARBON_13C)
+    batch_c.set_anchors(["USGS40", "USGS41a"])
+    batch_c.process(TwoPointLinear())
+
+    dual_out = tmp_path / "modern_dual.html"
+    generate_dual_isotope_html_report(
+        batch_c,
+        batch,
+        str(dual_out),
+        offline=True,
+        notes="Dual CN check passed.",
+    )
+    dual_txt = dual_out.read_text(encoding="utf-8")
+    assert "Dual CN check passed." in dual_txt
+    assert "Merged Groups" in dual_txt
+    assert "ISO 17025 Uncertainty Budgets" in dual_txt
+    assert "1/1 Passed" in dual_txt

@@ -889,6 +889,8 @@ def export_html_bytes(
     lab_name: Optional[str] = None,
     logo_path: Optional[str] = None,
     include_default_logo: bool = False,
+    notes: Optional[str] = None,
+    mc_result: Optional[pd.DataFrame] = None,
 ) -> bytes:
     """Exports a Batch to a standalone HTML report in memory."""
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -903,7 +905,14 @@ def export_html_bytes(
             except Exception:
                 resolved_logo = None
         out_path = tmp_root / "report.html"
-        batch.save_html_report(str(out_path), offline=offline, lab_name=lab_name, logo_path=resolved_logo)
+        batch.save_html_report(
+            str(out_path),
+            offline=offline,
+            lab_name=lab_name,
+            logo_path=resolved_logo,
+            notes=notes,
+            mc_result=mc_result,
+        )
         return out_path.read_bytes()
 
 
